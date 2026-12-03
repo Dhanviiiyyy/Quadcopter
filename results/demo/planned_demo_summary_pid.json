@@ -1,0 +1,55 @@
+{
+  "finite": true,
+  "flight_time_s": 36.625,
+  "max_altitude_m": 2.500345741369199,
+  "position_rmse_m": 0.001677137385127797,
+  "position_max_error_m": 0.008191756014971352,
+  "max_roll_pitch_deg": 16.749312768507234,
+  "touchdown_height_m": 0.20007270400582483,
+  "final_height_m": 0.19790179455054593,
+  "final_xy_error_m": 5.785049007557807e-05,
+  "touchdown_vertical_speed_mps": -0.0015228457687112423,
+  "thrust_min_N": 0.298,
+  "thrust_max_N": 3.3544324800528886,
+  "prop_mean_speed_rad_s": [
+    35.41383859316432,
+    -35.2955179131208,
+    35.318376555196025,
+    -35.43438535290944
+  ],
+  "prop_mean_speed_rpm": [
+    338.1772479576381,
+    337.0473686917028,
+    337.26565264442127,
+    338.3734550603155
+  ],
+  "prop_directions": [
+    "CCW",
+    "CW",
+    "CCW",
+    "CW"
+  ],
+  "physical_rotor_speed_hover_rad_s": 295.30237027785284,
+  "gimbal_pan_range_deg": [
+    -141.61154460574824,
+    46.0521844298078
+  ],
+  "gimbal_tilt_range_deg": [
+    -89.70179958521854,
+    0.05350787774910734
+  ],
+  "gimbal_servo_error_p95_deg": 1.1459155902616465,
+  "anomaly_los_error_mean_deg": 0.5001575671384029,
+  "anomaly_los_error_max_deg": 1.9121188980928256,
+  "controller": "Cascaded PID",
+  "engine": "MuJoCo 4.0.1",
+  "plan_ok": true,
+  "waypoints_out": 4,
+  "waypoints_back": 4,
+  "goal_hover_position_rmse_m": 0.0004577013544717837,
+  "goal_hover_xy_error_m": 0.0003945035598437258,
+  "trajectory_min_clearance_m": 0.5467552583101065,
+  "flown_min_clearance_m": 0.5466118275915328,
+  "required_clearance_m": 0.45,
+  "robot_radius_m": 0.325
+}

@@ -1,5 +1,5 @@
 """
-Quadcopter MuJoCo demo  -  one command, reproducible.
+Quadcopter MuJoCo demo flight.
 
     python run_demo.py                      # opens the MuJoCo viewer and flies the demo in real time
     python run_demo.py --headless           # no window: fly, print metrics, save plot + JSON
@@ -7,9 +7,11 @@ Quadcopter MuJoCo demo  -  one command, reproducible.
     python run_demo.py --controller smc     # sliding-mode controller instead of the cascaded PID
     python run_demo.py --camera closeup     # viewer camera: chase | closeup | overview | onboard | free
 
-The flight is a closed-loop, gravity-on flight: takeoff from the pad -> gimbal sweep (tilt, pan) in
-hover -> 3 m square with a 90 deg turn while the gimbal tracks the red vehicle -> landing -> disarm.
-Controllers, trajectory generator and allocation are the project's existing modules (unchanged).
+Closed-loop flight with gravity: take-off from the pad -> gimbal sweep (tilt, pan) in hover ->
+3 m square with a 90 deg yaw turn -> landing -> disarm. The controllers, trajectory generator and
+allocation are the same modules used in the NumPy experiments; the mission is defined in
+hoverwise/mujoco_env/demo_flight.py. The gimbal is scripted (sweep, then aim at the known anomaly
+position); it is not driven by IBVS.
 
 Outputs: results/demo/demo_summary.json, results/demo/demo_flight.png (+ optional video).
 """
@@ -19,16 +21,16 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, ROOT)
 
 import numpy as np
 
 
 def make_sim_and_controller(controller="pid", xml_path=None):
     import mujoco
-    from controllers import CascadedPIDController, SlidingModeController
-    from dynamics import QuadcopterParams
-    from mujoco_sim import MuJoCoQuadcopterSim
+    from hoverwise.control.controllers import CascadedPIDController, SlidingModeController
+    from hoverwise.dynamics import QuadcopterParams
+    from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
     # MuJoCo does not model ground effect / rotor gyro; switch them off in the controller's model
     # so that controller and plant agree (same choice as experiments/run_mujoco_verification.py).
     params = QuadcopterParams(enable_ground_effect=False, enable_rotor_gyro=False)
@@ -42,7 +44,7 @@ def save_outputs(log, summary, out_dir):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "demo_summary.json"), "w") as f:
+    with open(os.path.join(out_dir, "demo_summary.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
     t = log["t"]
     fig, ax = plt.subplots(2, 2, figsize=(13, 7.5), sharex=True)
@@ -74,7 +76,8 @@ def save_outputs(log, summary, out_dir):
 
 
 def make_video_hook(sim, path, fps, size):
-    """Returns (hook, finish).  Two panels (chase | onboard gimbal camera) + a HUD strip."""
+    """Video writer hook: chase camera and onboard gimbal camera side by side, with a HUD strip.
+    Returns (hook, finish)."""
     import mujoco
     import imageio
     from PIL import Image, ImageDraw
@@ -125,7 +128,7 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "results", "demo"))
     a = ap.parse_args()
 
-    import demo_flight as D
+    from hoverwise.mujoco_env import demo_flight as D
     sim, ctrl = make_sim_and_controller(a.controller)
     mission, sched = D.build_demo_mission()
     print(f"MuJoCo model : {sim.xml_path}")

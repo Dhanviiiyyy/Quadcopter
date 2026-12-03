@@ -1,0 +1,226 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,bm,booktabs,array,longtable,hyperref,enumitem,xcolor}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\setlist{itemsep=2pt,topsep=3pt}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\e}{\mathbf{e}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+\title{Hoverwise: Mathematical Model of the 6-DOF Surveillance Quadcopter\\
+\large One consistent source of truth for the code, the tests and the report}
+\author{Group 1 -- Advanced Robotics\\ Charitha Sri, Rishika, Shreedhanvi, Maanya Sri}
+\date{Document version of November 2026 (describes the code in this repository)}
+\begin{document}
+\maketitle
+\begin{abstract}
+This document states, in one place and with one set of symbols, every equation that the Hoverwise simulator implements: frames and conventions, forward and velocity kinematics, underactuation, the 12-state rigid-body dynamics (baseline and optional extensions), RK4 integration, differential flatness, rotor allocation, path planning, trajectory generation, the cascaded PID and sliding-mode controllers, a careful statement of what stability can and cannot be claimed, the camera model and the reduced image-based visual servoing (IBVS) law, and the vision-to-flight loop. Each section ends with the source file that implements it and the test that checks it. Where an effect is only described and not simulated this is said explicitly.
+\end{abstract}
+\tableofcontents
+
+\section{Conventions and notation}\label{sec:conv}
+\paragraph{Frames.} World frame $\{I\}$: right-handed, $x_I$ forward, $y_I$ left, $z_I$ \emph{up}; gravity is $-g\,\e_3$. Body frame $\{B\}$: origin at the centre of mass, $x_B$ forward, $y_B$ left, $z_B$ up (normal to the rotor plane, along the rotor thrust). Camera frame $\{C\}$ (OpenCV convention): $x_C$ image right, $y_C$ image down, $z_C$ optical axis; the onboard camera looks straight down (Sec.~\ref{sec:camera}).
+
+\paragraph{Attitude.} $Z$--$Y$--$X$ Tait--Bryan angles $\bm\eta=[\phi,\theta,\psi]^\top$ (roll about $x_B$, pitch about the intermediate $y$, yaw about $z_I$),
+\begin{equation}
+R(\bm\eta)=R_z(\psi)R_y(\theta)R_x(\phi)=
+\begin{bmatrix}
+c_\psi c_\theta & c_\psi s_\theta s_\phi-s_\psi c_\phi & c_\psi s_\theta c_\phi+s_\psi s_\phi\\
+s_\psi c_\theta & s_\psi s_\theta s_\phi+c_\psi c_\phi & s_\psi s_\theta c_\phi-c_\psi s_\phi\\
+-s_\theta & c_\theta s_\phi & c_\theta c_\phi
+\end{bmatrix},
+\end{equation}
+$R:\{B\}\to\{I\}$, $c_\cdot=\cos$, $s_\cdot=\sin$.
+
+\paragraph{State and symbols.} To avoid the clash between ``$p$'' for position and ``$p,q,r$'' for body rates, the position is written $\bm\xi=[x,y,z]^\top$ and the body angular velocity $\bm\omega=[\omega_x,\omega_y,\omega_z]^\top$ (the code arrays are \code{x[0:3]}, \code{x[9:12]}). The 12-state vector is
+\begin{equation}
+\mathbf{x}=\big[\bm\xi^\top,\ \mathbf v^\top,\ \bm\eta^\top,\ \bm\omega^\top\big]^\top\in\R^{12},
+\end{equation}
+with $\mathbf v=\dot{\bm\xi}$ the world-frame velocity. Rotor speeds are $\Omega_i$ (rad/s) and rotor thrusts $f_i=k_t\Omega_i^2$. The virtual input is $\mathbf u=[T,\tau_\phi,\tau_\theta,\tau_\psi]^\top$ (collective thrust and body torques). Table~\ref{tab:par} lists the parameters of \code{QuadcopterParams}.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{llll}\toprule
+symbol & value & symbol & value\\\midrule
+mass $m$ & 1.05 kg & arm length $d$ & 0.225 m (rotors at $(\pm d/\sqrt2,\pm d/\sqrt2)$)\\
+$I_{xx}=I_{yy}$ & $8.1\cdot10^{-3}$ kg\,m$^2$ & $I_{zz}$ & $1.42\cdot10^{-2}$ kg\,m$^2$\\
+rotor inertia $I_r$ & $1.5\cdot10^{-5}$ kg\,m$^2$ & thrust coeff.\ $k_t$ & $2.98\cdot10^{-5}$ N/(rad/s)$^2$\\
+drag-moment coeff.\ $k_d$ & $1.14\cdot10^{-6}$ N\,m/(rad/s)$^2$ & $k=k_d/k_t$ & 0.0383 m\\
+$\Omega_{\min},\Omega_{\max}$ & 100, 634.5 rad/s & $f_{\min},f_{\max}$ & 0.298 N, 12.0 N\\
+$D_v=\mathrm{diag}(0.15,0.15,0.25)$ & N/(m/s) & $D_\omega=\mathrm{diag}(0.012,0.012,0.018)$ & N\,m/(rad/s)\\
+motor time constant $\tau_m$ & 0.02 s & prop radius $R_p$ & 0.10 m\\
+step $\Delta t$ & 0.01 s & gravity $g$ & 9.81 m/s$^2$\\\bottomrule
+\end{tabular}\caption{Parameters (source: \code{src/dynamics.py}). $f_{\max}=k_t\Omega_{\max}^2=12$ N equals the MuJoCo actuator range; thrust-to-weight is $4\cdot12/(1.05\cdot9.81)=4.66$.}\label{tab:par}
+\end{table}
+
+\paragraph{Rotors.} Index, position $\bm r_i^B$ and spin $\sigma_i$ ($+1$ = counter-clockwise seen from above):
+\begin{center}\small\begin{tabular}{cccc}\toprule
+rotor & position & $\sigma_i$ & MJCF yaw gear\\\midrule
+$R_1$ front-right & $\tfrac{d}{\sqrt2}(+1,-1,0)$ & $+1$ & $-0.038$\\
+$R_2$ rear-right & $\tfrac{d}{\sqrt2}(-1,-1,0)$ & $-1$ & $+0.038$\\
+$R_3$ rear-left & $\tfrac{d}{\sqrt2}(-1,+1,0)$ & $+1$ & $-0.038$\\
+$R_4$ front-left & $\tfrac{d}{\sqrt2}(+1,+1,0)$ & $-1$ & $+0.038$\\\bottomrule
+\end{tabular}\end{center}
+\noindent\emph{Code: \code{kinematics.get\_rotor\_positions\_body}, \code{dynamics.spin\_dirs}. Test: \code{test\_kinematics\_math.py::test\_allocation\_matrix\_equals\_rotor\_geometry}.}
+
+\section{Forward kinematics}
+The pose is $T=\begin{bmatrix}R&\bm\xi\\0&1\end{bmatrix}\in SE(3)$. A body point $\bm q^B$ is at $\bm q^I=R\bm q^B+\bm\xi$; rotor $i$ is at $\bm\xi_{r_i}=\bm\xi+R\,\bm r_i^B$ and the thrust of rotor $i$ acts along $R\,\e_3$. The camera centre is at $\bm\xi_c=\bm\xi+R\bm r_{bc}$ with $\bm r_{bc}=[0,0,-0.05]^\top$ m and orientation $R_{wc}=R\,R_{bc}$ (Sec.~\ref{sec:camera}).
+
+\noindent\emph{Code: \code{kinematics.euler\_to\_rot\_matrix}, \code{homogeneous\_transform}, \code{forward\_kinematics\_rotors}. Tests: SO(3)/ZYX product, Euler round trip, transform and rotor FK in \code{test\_kinematics\_math.py}.}
+
+\section{Velocity kinematics and Jacobians}
+With $\bm\omega$ the body angular velocity, $[\bm\omega]_\times=R^\top\dot R$ and
+\begin{equation}
+\bm\omega=W(\bm\eta)\dot{\bm\eta},\quad
+W=\begin{bmatrix}1&0&-s_\theta\\0&c_\phi&s_\phi c_\theta\\0&-s_\phi&c_\phi c_\theta\end{bmatrix},\quad
+W^{-1}=\begin{bmatrix}1&s_\phi t_\theta&c_\phi t_\theta\\0&c_\phi&-s_\phi\\0&s_\phi/c_\theta&c_\phi/c_\theta\end{bmatrix},\quad \det W=\cos\theta.
+\end{equation}
+The singularity (gimbal lock) is at $\theta=\pm\pi/2$; the Yoshikawa measure is $\sqrt{\det WW^\top}=|\cos\theta|$. The controllers limit the commanded tilt to $30^\circ$, so for the reference attitude $|\cos\theta|\ge\cos30^\circ=0.866$. \textbf{Implementation note:} \code{attitude\_jacobian\_w\_inv} clamps $|\cos\theta|$ to at least $10^{-4}$ instead of raising an error; this protects the integrator but means the model is not meaningful beyond about $80^\circ$ of pitch.
+
+The velocity Jacobian from a body twist $\mathbf V^B=[\mathbf v_B^\top,\bm\omega^\top]^\top$ (translational velocity in the body frame) to generalised rates is
+\begin{equation}
+\dot{\mathbf q}=\begin{bmatrix}\dot{\bm\xi}\\\dot{\bm\eta}\end{bmatrix}=J(\mathbf q)\mathbf V^B,\qquad J=\begin{bmatrix}R&0\\0&W^{-1}\end{bmatrix}.
+\end{equation}
+\noindent\emph{Code: \code{kinematics.attitude\_jacobian\_w}, \code{attitude\_jacobian\_w\_inv}, \code{full\_velocity\_jacobian}, \code{check\_kinematic\_singularity}. Tests (finite differences of $R$, $W W^{-1}=I$, $\det W=\cos\theta$, $J$): \code{test\_kinematics\_math.py}.}
+
+\section{Underactuation}
+The configuration space has $n=6$ degrees of freedom but there are only $m=4$ independent inputs $(T,\tau_\phi,\tau_\theta,\tau_\psi)$. The thrust is always along $z_B$, so a horizontal acceleration is possible only by tilting: $\ddot{\bm\xi}=\tfrac{T}{m}R\e_3-g\e_3+\dots$. Roll and pitch cannot be commanded independently of translation, which is why control is cascaded (position $\to$ desired tilt $\to$ torque). The four flat outputs $(x,y,z,\psi)$ determine all states and inputs (Sec.~\ref{sec:flat}).
+
+\section{Rigid-body dynamics}\label{sec:dyn}
+\subsection{Baseline model}
+\begin{align}
+\dot{\bm\xi}&=\mathbf v,\\
+m\dot{\mathbf v}&=R\begin{bmatrix}0\\0\\T\end{bmatrix}-mg\,\e_3-D_v(\mathbf v-\mathbf v_w)+\mathbf F_d,\label{eq:trans}\\
+\dot{\bm\eta}&=W^{-1}(\bm\eta)\bm\omega,\\
+I\dot{\bm\omega}&=\bm\tau-\bm\omega\times I\bm\omega-D_\omega\bm\omega+\bm\tau_d,\label{eq:rot}
+\end{align}
+$I=\mathrm{diag}(I_{xx},I_{yy},I_{zz})$, $\mathbf v_w$ the wind velocity, $\mathbf F_d$ an external world-frame force, $\bm\tau_d$ an external body torque. The drag is linear in the \emph{apparent} velocity, written in the world frame with the diagonal $D_v$ (it is not rotated into the body frame). The mass may be changed by a payload offset $\Delta m(t)$, $m\to m+\Delta m$.
+
+\subsection{Optional extensions (all implemented, each switchable in \code{QuadcopterParams})}
+\begin{center}\small\begin{tabular}{p{3.3cm}p{8.4cm}p{2.6cm}}\toprule
+effect & model & switch\\\midrule
+ground effect & $T\to k_{ge}(z)T$, $k_{ge}=1/(1-(R_p/4z)^2)$ clipped to $[1,1.35]$ for $0.05<z<0.6$ m, $=1.3$ for $z\le0.05$ m, $=1$ above & \code{enable\_ground\_effect}\\
+motor lag & $\Omega_i\leftarrow\Omega_i+\frac{\Delta t}{\tau_m+\Delta t}(\Omega_i^{\text{cmd}}-\Omega_i)$ (discrete first-order lag on rotor speed) & \code{enable\_motor\_lag}\\
+rotor gyro & $\bm\tau_{gyro}=I_r(\bm\omega\times\e_3)\sum_i\sigma_i\Omega_i$ is subtracted from the torque balance & \code{enable\_rotor\_gyro}\\
+ground contact & kinematic clamp $z\ge0$, $\dot z\ge0$ at the clamp (no contact dynamics) & always on\\\bottomrule
+\end{tabular}\end{center}
+\noindent With all three switches off the plant is the baseline model; in that case hover is an exact equilibrium (Sec.~\ref{sec:hoverq}). The ground clamp is a modelling shortcut and not a contact model. Blade flapping, induced-velocity changes in translation and wake interaction are \emph{not} modelled.
+
+\subsection{Hover equilibrium}\label{sec:hoverq}
+With $\bm\xi=\bm\xi_d$, $\mathbf v=\bm\omega=0$, $\phi=\theta=0$, $\mathbf F_d=\bm\tau_d=0$, $\mathbf v_w=0$ and $z>0.6$ m: $T=mg$, $\bm\tau=0$, $f_i=mg/4=2.575$ N, $\Omega_i=\sqrt{mg/(4k_t)}=294.9$ rad/s, and $\dot{\mathbf x}=0$ (checked by \code{test\_hover.py}).
+
+\emph{Code: \code{dynamics.QuadcopterDynamics.state\_derivatives}. Tests: \code{test\_hover.py}, \code{test\_controllers.py}.}
+
+\section{Numerical integration}
+One step of $\Delta t=0.01$ s: (1) the commanded wrench is converted to rotor-speed commands by $\Omega^{\text{cmd}}$; (2) the rotor speeds are updated once by the motor lag; (3) the \emph{achieved} wrench $\mathbf u_a=B\,\Omega^2$ is formed from the updated speeds and \textbf{held constant over the four RK4 stages}; (4)
+\begin{align}
+k_1&=f(t_n,\mathbf x_n),&k_2&=f(t_n+\tfrac{\Delta t}2,\mathbf x_n+\tfrac{\Delta t}2k_1),\\
+k_3&=f(t_n+\tfrac{\Delta t}2,\mathbf x_n+\tfrac{\Delta t}2k_2),&k_4&=f(t_n+\Delta t,\mathbf x_n+\Delta t\,k_3),
+\end{align}
+$\mathbf x_{n+1}=\mathbf x_n+\frac{\Delta t}6(k_1+2k_2+2k_3+k_4)$, yaw wrapped to $(-\pi,\pi]$. Wind, force and torque disturbances are sampled once at $t_n$ and also held over the step; the rotor-gyro term uses the updated rotor speeds. The scheme is therefore fourth order in the rigid-body part and first order in the (zero-order-hold) actuator and disturbance inputs, which is appropriate at $\Delta t=0.01$ s where $\tau_m=0.02$ s.
+
+\section{Differential flatness and desired attitude}\label{sec:flat}
+Flat outputs $(\bm\xi,\psi)$. For reference $\bm\xi_d,\mathbf v_d,\mathbf a_d,\psi_d$ the required world force is
+\begin{equation}
+\mathbf F=m(\mathbf a_d+g\e_3)+D_v\mathbf v_d,\qquad T=\norm{\mathbf F},\quad \hat{\mathbf z}_B=\mathbf F/\norm{\mathbf F}.
+\end{equation}
+Let $\mathbf f'=R_z(\psi_d)^\top\mathbf F=[f_1',f_2',f_3']^\top$. The $Z$--$Y$--$X$ tilt that aligns $R\e_3$ with $\mathbf F$ for the given yaw is
+\begin{equation}
+\theta_d=\operatorname{atan2}(f_1',f_3'),\qquad \phi_d=\operatorname{atan2}\!\big(-f_2',\ \sqrt{f_1'^2+f_3'^2}\big),\qquad R_d=R(\phi_d,\theta_d,\psi_d).
+\end{equation}
+Then $R_d\e_3=\mathbf F/\norm{\mathbf F}$ exactly and the ZYX yaw of $R_d$ is exactly $\psi_d$. \textbf{Signs:} accelerating along $+x_I$ with $\psi_d=0$ gives $\theta_d>0$; along $+y_I$ gives $\phi_d<0$; with $\psi_d=90^\circ$ an acceleration along $+x_I$ (the vehicle's right) gives $\phi_d>0$.
+
+\textbf{Correction made in this revision.} The previous \code{flatness\_inverse\_kinematics} built $R_d$ with the ZXY-style construction $\hat y_B=\hat z_B\times x_C$ but extracted $Z$--$Y$--$X$ Euler angles, which gave a yaw different from $\psi_d$ and tilt angles that differed from the controller's by up to 0.22 rad; it also carried an arbitrary isotropic drag default. The function now uses the same \code{kinematics.tilt\_from\_force} as the controllers (\code{controllers.\_tilt\_from\_force} delegates to it), so there is one definition of desired attitude. \emph{Tests: \code{test\_flatness\_*} in \code{test\_kinematics\_math.py}.}
+
+\section{Rotor allocation}
+With $f_i=k_t\Omega_i^2$ and the geometry of Sec.~\ref{sec:conv},
+\begin{equation}
+\begin{bmatrix}T\\\tau_\phi\\\tau_\theta\\\tau_\psi\end{bmatrix}=M\mathbf f,\quad
+M=\begin{bmatrix}1&1&1&1\\ y_1&y_2&y_3&y_4\\ -x_1&-x_2&-x_3&-x_4\\ -\sigma_1k&-\sigma_2k&-\sigma_3k&-\sigma_4k\end{bmatrix}
+=\begin{bmatrix}1&1&1&1\\ -a&-a&a&a\\ -a&a&a&-a\\ -k&k&-k&k\end{bmatrix},
+\end{equation}
+$a=d/\sqrt2=0.159$ m. In terms of $\Omega^2$ the matrix is $B=k_tM$. The torque rows read $\tau_\phi=\sum y_if_i$ (roll about $x_B$ from left--right thrust difference) and $\tau_\theta=-\sum x_if_i$ (positive pitch torque from rear-minus-front thrust); the yaw reaction torque of a counter-clockwise rotor is negative.
+
+\paragraph{Unconstrained inverse.} $\mathbf f=M^{-1}\mathbf u$ followed by clipping is what the plant uses as a last safety net; it distorts the wrench when a clip is active.
+
+\paragraph{Constrained allocation (used by the controllers).}
+\begin{equation}
+\min_{\mathbf f}\ \norm{S(M\mathbf f-\mathbf u)}_2^2\quad\text{s.t.}\quad f_{\min}\le f_i\le f_{\max},
+\end{equation}
+$S=\mathrm{diag}(s_T,s_\phi,s_\theta,s_\psi)$ with priorities roll/pitch $>$ thrust $>$ yaw. The problem is solved \emph{exactly} by enumerating the $3^4=81$ active sets (each rotor at $f_{\min}$, free, or at $f_{\max}$), solving the equality-constrained least squares for the free rotors and keeping the feasible candidate with the lowest cost. The achieved wrench $\mathbf u_a=M\mathbf f$ is what is sent to the plant, so the plant never needs to clip. \emph{Code: \code{allocation.RotorAllocator}. Tests: \code{test\_controllers.py}, \code{test\_stress.py}, \code{test\_rotor\_spin.py}.}
+
+\paragraph{MuJoCo consistency.} The MJCF actuator sites and gears give the same $M$ (checked by \code{test\_kinematics\_math.py}, \code{test\_rotor\_spin.py} and \code{test\_model\_consistency.py} (the latter has tests that need MuJoCo and are skipped without it)): same rotor order, lever arms 0.159 m, spin directions, $k=0.038$ m, and 12 N actuator range. Running MuJoCo itself is not possible in every environment (Sec.~\ref{sec:limits}).
+
+\section{Path planning (geometric)}
+Obstacles are inflated by the robot radius plus a safety margin; free space is tested with exact signed-distance functions.
+\paragraph{A*.} Uniform voxel lattice (resolution 0.5--0.6 m), 26-connectivity, edge cost the Euclidean length, heuristic $h(n)=\norm{n-n_g}_2$ (admissible and consistent). The result is lattice-optimal, not optimal in continuous space; greedy line-of-sight shortcutting follows. If no path exists the status is \code{no\_path} with an empty path.
+\paragraph{RRT*.} Goal bias $0.15$, steering step $\eta=1.2$ m, choose-parent and rewiring with cost propagation, near radius $r_n=\min\{\gamma(\ln n/n)^{1/3},\eta\}$ with $\gamma=1.1\gamma^*$. Asymptotic optimality holds only for $n\to\infty$; with the iteration budgets used here the radius stays at the cap, so the result is feasible but not optimal. If the goal is not reached the status is \code{partial}.
+\emph{Code: \code{src/path\_planning.py}; tests: \code{test\_planning\_trajectory.py}.}
+
+\section{Trajectory generation}
+Per axis and segment, a polynomial in normalised time $\tau=t/T_k\in[0,1]$. \textbf{Minimum snap} (degree 7, minimises $\sum_k\int p^{(4)2}dt$, $C^6$ at interior waypoints, rest at both ends); \textbf{minimum jerk} (degree 5, $C^4$). Both reduce to a square linear system. Segment time $T_k=\max(d_k/v_{avg},1\text{ s})$ and a uniform time scaling is applied until tilt, thrust and acceleration limits are satisfied. The planner-to-trajectory pipeline inserts waypoints until the sampled clearance meets the requirement. \emph{Code: \code{trajectory.py}, \code{planning\_pipeline.py}.}
+
+\section{Feedback control}\label{sec:ctrl}
+Cascade: position loop $\to$ force vector and desired attitude $\to$ attitude loop $\to$ torque $\to$ constrained allocation $\to$ plant.
+\paragraph{Position loop.} $\mathbf e_p=\bm\xi_d-\bm\xi$, $\mathbf e_v=\mathbf v_d-\mathbf v$ (position error clamped so the approach speed stays within 5 m/s horizontally and 2.5 m/s vertically).
+PID: $\mathbf a_c=\mathbf a_d+K_p\mathbf e_p+K_d\mathbf e_v+K_i\!\int\mathbf e_p$ (conditional integration inside $|e_p|<0.3$ m, clamped). SMC: $\mathbf s_p=\mathbf e_v+\Lambda_p\mathbf e_p$, $\mathbf a_c=\mathbf a_d+\Lambda_p\mathbf e_v+k_p\mathbf s_p+K_p\tanh(\mathbf s_p/\epsilon_p)$.
+Gravity and modelled drag are cancelled, $\mathbf F=m\mathbf a_c+mg\e_3+D_v\mathbf v$, with the force vector scaled to a $30^\circ$ tilt limit; $T=\mathbf F\cdot R\e_3$ (projection on the \emph{measured} thrust axis); $(\phi_d,\theta_d)$ from Sec.~\ref{sec:flat} with the \emph{measured} yaw. Desired Euler rates come analytically from the reference jerk and yaw rate.
+\paragraph{Attitude loop.} $\mathbf e_\eta=\bm\eta_d-\bm\eta$ (yaw wrapped), $\dot{\mathbf e}_\eta=\dot{\bm\eta}_d-W^{-1}\bm\omega$ and the exact computed-torque inversion
+\begin{equation}
+\bm\tau=I\big(W\ddot{\bm\eta}_c+\dot W\dot{\bm\eta}\big)+\bm\omega\times I\bm\omega+D_\omega\bm\omega,
+\end{equation}
+$\ddot{\bm\eta}_c=K_{p}\mathbf e_\eta+K_{d}\dot{\mathbf e}_\eta+K_i\!\int\mathbf e_\eta$ (PID) or $\Lambda_\eta\dot{\mathbf e}_\eta+k_\eta\mathbf s_\eta+K_\eta\tanh(\mathbf s_\eta/\epsilon_\eta)$ with $\mathbf s_\eta=\dot{\mathbf e}_\eta+\Lambda_\eta\mathbf e_\eta$ (SMC); torque limits $(1,1,0.3)$ N\,m with anti-windup. Tuned gains (\code{results/tuning/}): PID $\omega_{n,pos}=3.2$ rad/s, $\zeta=0.9$, $\omega_{n,att}=14$ rad/s, $\zeta_{att}=0.7$; SMC $\Lambda_p=4,k_p=2,K_p=2,\epsilon_p=1$, $\Lambda_\eta=12,k_\eta=8,K_\eta=15,\epsilon_\eta=2$.
+\emph{Code: \code{controllers.py}.}
+
+\section{Stability: what is and is not claimed}
+\paragraph{What is argued.} (i) If the inertia model were exact and the torque unsaturated, the computed-torque law turns the attitude loop into $\ddot{\mathbf e}_\eta=-K_d\dot{\mathbf e}_\eta-K_p\mathbf e_\eta$ (PID with $K_i=0$), which is exponentially stable for positive gains; likewise the position error dynamics are linear in $\mathbf a_c$ if the attitude is tracked instantly. (ii) The cascade is intended to work because the attitude bandwidth ($\omega_{n,att}=14$ rad/s) is more than four times the position bandwidth ($3.2$ rad/s); this is a time-scale-separation \emph{heuristic}, not a proof. (iii) For the SMC, along a single loop $V=\tfrac12s^2$ gives $\dot V\le -ks^2-(K\tanh(1)-\bar D)|s|<0$ outside the boundary layer ($|s|>\epsilon$) if the lumped disturbance satisfies $|d|\le\bar D<0.76K$, with exact nominal inversion, no saturation and, for the outer loop, an instantaneous inner loop. A constant disturbance leaves a residual $e=s/\Lambda$ with $ks+K\tanh(s/\epsilon)=|d|$ (no integrator), not zero.
+\paragraph{What is not claimed.} \textbf{No global or asymptotic stability of the complete system is claimed.} The complete closed loop is nonlinear (rotation group, Euler singularity), cascaded, subject to rotor saturation, tilt limiting, position-error clamping, motor lag, ground effect, measurement noise and, in the vision case, a delayed, intermittent, noisy image measurement. No Lyapunov function covering all of this is provided. The evidence is empirical: seeded closed-loop simulations (Sec.~\ref{sec:evid}) and the stress tests (saturation, infeasible references, large initial errors) show bounded behaviour and recovery in the tested scenarios.
+
+\section{Camera model and image-based visual servoing}\label{sec:camera}
+\paragraph{Camera.} Pinhole, $320\times240$ px, horizontal field of view $80^\circ$, $f_x=f_y=160/\tan40^\circ=190.7$ px, principal point $(160,120)$, $K=\begin{bmatrix}f_x&0&c_x\\0&f_y&c_y\\0&0&1\end{bmatrix}$. Mounted at $\bm r_{bc}=[0,0,-0.05]^\top$ m looking straight down: $\bm x_C=-\bm y_B,\ \bm y_C=-\bm x_B,\ \bm z_C=-\bm z_B$ (columns of $R_{bc}$). Projection: $P_c=R_{wc}^\top(P_w-\bm\xi_c)$, $u=f_xX_c/Z_c+c_x$, $v=f_yY_c/Z_c+c_y$.
+\paragraph{Target.} A flat red disk (radius 0.30 m) with a small blue marker (radius 0.12 m) 0.45 m ahead along the target heading; the red centroid is the tracked point, its apparent area gives the depth, and the red$\to$blue direction gives the relative yaw.
+\paragraph{Virtual camera.} To make the features independent of roll and pitch, pixels are normalised, $x=(u-c_x)/f_x$, $y=(v-c_y)/f_y$, and rotated by the \emph{measured} roll and pitch into a virtual level camera that follows only the yaw, $R_{wv}=R_z(\psi)R_{bc}$, giving $(x_v,y_v)$. The area is corrected by the Jacobian determinant of this de-rotation (virtual area $a_v$).
+\paragraph{Features.} $\bm s=[x_v,\ y_v,\ \hat Z,\ \alpha]^\top$ with $\hat Z=r_{\text{main}}\sqrt{\pi/a_v}$ (known disk radius; the segmented blob radius is reduced by a calibrated 0.85 px edge bias) and $\alpha=\operatorname{atan2}(y_{mv}-y_v,x_{mv}-x_v)$ (red-to-blue direction). Desired $\bm s^*=[0,0,Z^*,-\pi/2]^\top$ (target centred, height $Z^*=2.5$ m above the target, heading marker to the top of the image). Error $\mathbf e=\bm s-\bm s^*$ with $\alpha$ wrapped. A blob clipped by the image border does not update the depth, and an unseen marker holds yaw.
+\paragraph{Interaction matrix and law.} The virtual camera is moved only by $\mathbf u_c=[v_{cx},v_{cy},v_{cz},w_{cz}]^\top$ (no roll or pitch command). Its $4\times4$ interaction matrix (a reduced, not a generic six-degree-of-freedom, matrix) is
+\begin{equation}
+\dot{\bm s}=L_v\mathbf u_c,\qquad L_v=\begin{bmatrix}-1/Z&0&x_v/Z&y_v\\0&-1/Z&y_v/Z&-x_v\\0&0&-1&0\\0&0&0&-1\end{bmatrix},\quad\det L_v=1/Z^2.
+\end{equation}
+The control law is a proportional--integral IBVS,
+\begin{equation}
+\mathbf u_c=-\hat L_v^{-1}\big(\Lambda\mathbf e+\Lambda_i\!\int\mathbf e\,dt\big),\quad\Lambda=\mathrm{diag}(1.3,1.3,1.2,0.8),\ \Lambda_i=\mathrm{diag}(0.6,0.6,0,0.6),
+\end{equation}
+with $\hat Z$ clamped to at least 0.5 m, integration only inside $|e_k|<0.3$ and not while the command is saturated (anti-windup, clamp 1.5). \textbf{This is not a generic 6-DOF camera controller;} it is a 4-DOF law for a quadcopter whose roll and pitch are used for translation and are removed from the image by the virtual camera. The camera command is converted to the world: $\mathbf v_{cmd}=R_z(\psi)R_{bc}\mathbf u_c[0\!:\!2]$, $\dot\psi_{cmd}=-u_{c,w_z}$, limited to 1.5 m/s horizontally, 0.8 m/s vertically and 0.8 rad/s.
+\paragraph{Target-loss logic.} Modes \textsc{TRACKING} (target detected), \textsc{COAST} (lost $\le0.5$ s: last command decays with $\tau=0.3$ s), \textsc{HOVER} (lost between 0.5 and 2 s: zero velocity), \textsc{SEARCH} (lost $>2$ s: climb at 0.3 m/s up to 6 m). When a loss longer than the COAST interval ends, the integral is reset; single dropped frames keep it.
+\emph{Code: \code{vision\_camera.py}, \code{vision\_features.py}, \code{ibvs.py}, \code{vision\_detection.py}. Tests: interaction matrices against finite differences, detector, features.}
+
+\section{Vision-to-flight loop}\label{sec:loop}
+\begin{center}\small
+\begin{tabular}{lll}\toprule
+block & rate / delay & signal\\\midrule
+plant (RK4) + controller & 100 Hz ($\Delta t=0.01$ s) & true state $\mathbf x$\\
+sensor model & 100 Hz & $\mathbf x_m=\mathbf x+\mathbf n$, $\sigma_{\xi}=1$ cm, $\sigma_v=2$ cm/s, $\sigma_\eta=0.3^\circ$, $\sigma_\omega=0.01$ rad/s\\
+camera + detector & 25 Hz & image rendered from the \emph{true} pose, optional noise (4 grey levels), dropout, occlusion\\
+image latency & 0 or 1 frame (0.04 s) & detection delayed; measured roll/pitch delayed with it\\
+IBVS & 25 Hz & $\mathbf v_{cmd},\dot\psi_{cmd}$ (uses \emph{measured} yaw, roll, pitch, altitude)\\
+setpoint generator & 100 Hz & first-order velocity filter $\tau_v=0.15$ s, $a_{max}=1.5$ (xy) / 1.0 (z) m/s$^2$, position leash 0.6 m, yaw leash 0.5 rad\\
+feedback controller & 100 Hz & $\bm\xi_d,\mathbf v_d,\mathbf a_d,\psi_d$ $\to$ rotors\\\bottomrule
+\end{tabular}\end{center}
+The image therefore carries the \emph{true} geometry while the controller acts on \emph{measured} attitude, which is the situation of a real vehicle with an IMU. The target position is never given to the vehicle. The mission (\code{vision\_mission.py}) chains position-based take-off and landing with IBVS tracking:
+\textsc{TAKEOFF} $\to$ \textsc{ACQUIRE} (hold until 5 consecutive detections) $\to$ \textsc{VISION} (IBVS, modes above) $\to$ \textsc{LAND} (position-based descent over the current horizontal position; this landing is \emph{not} visual). Evaluation uses ground truth the vehicle never sees: image-space error $e_{px}$ (virtual image, px) and world-space errors (horizontal, height $z-z_{gt}$, yaw) relative to the position that centres the target at height $Z^*$.
+
+\section{Limitations that matter for the model}\label{sec:limits}
+No state estimator (true state plus white noise); synthetic images (flat shaded ground texture, one coloured target, no lens distortion, motion blur or rolling shutter); no contact dynamics at touchdown (ground clamp, vehicle floats a few cm above the ground because of the ground effect); the MuJoCo demonstration uses a scripted gimbal and is \emph{not} IBVS; MuJoCo could not be run in the environment used for the audit, so MuJoCo-dependent tests were skipped there.
+
+\section{Implementation map and evidence}\label{sec:evid}
+\begin{center}\small
+\begin{tabular}{lll}\toprule
+topic & source & checked by\\\midrule
+frames, rotations, Jacobians, flatness & \code{kinematics.py} & \code{test\_kinematics\_math.py}\\
+dynamics, RK4 & \code{dynamics.py} & \code{test\_hover.py}, \code{test\_controllers.py}\\
+allocation & \code{allocation.py} & \code{test\_controllers.py}, \code{test\_stress.py}, \code{test\_rotor\_spin.py}\\
+planning, trajectory & \code{path\_planning.py}, \code{trajectory.py} & \code{test\_planning\_trajectory.py}\\
+control & \code{controllers.py} & \code{test\_controllers.py}, \code{test\_stress.py}\\
+hover validation & \code{hover.py} & \code{test\_hover.py}; \code{results/hover/}\\
+camera, IBVS & \code{vision\_*.py}, \code{ibvs.py} & \code{test\_ibvs.py}, \code{test\_vision\_*.py}; \code{results/vision/}\\
+vision mission & \code{vision\_mission.py} & \code{test\_vision\_mission.py}; \code{results/vision/exp6\_mission/}\\\bottomrule
+\end{tabular}\end{center}
+\end{document}

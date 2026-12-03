@@ -1,17 +1,17 @@
 """
-Gain tuning for both feedback controllers (reproducible; see src/tuning.py).
+Gain tuning for both feedback controllers (reproducible; see hoverwise/control/tuning.py).
 
 Outputs:
   results/tuning/pid_sweeps.json, smc_sweeps.json   - every evaluated design and its cost
   results/tuning/final_gains.json                    - selected gains for both controllers
   results/tuning/rate_feedforward_study.json         - desired-attitude-rate investigation
   results/figures/tuning_*.png
-Usage:  python experiments/run_tuning.py          (~5-10 min on 2 cores)
+Run:  python experiments/run_tuning.py          (~5-10 min on 2 cores)
 """
 import os
 import sys
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from multiprocessing import Pool
 
@@ -20,7 +20,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-import tuning as T
+from hoverwise.control import tuning as T
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "results", "tuning")

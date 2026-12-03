@@ -6,3 +6,5 @@ mujoco>=3.1          # MuJoCo simulation, demo, verification
 imageio>=2.34        # optional: demo video (--video)
 imageio-ffmpeg>=0.5  # optional: demo video (--video)
 pillow>=10           # optional: demo video HUD
+flask>=3.0           # optional: web UI (python ui/app.py)
+opencv-python>=4.8   # vision pipeline (detector, synthetic camera) and UI camera frames

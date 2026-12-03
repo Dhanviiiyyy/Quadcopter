@@ -1,5 +1,5 @@
 """2-DOF gimbal tests: axis conventions, ranges, servo step response, pointing law.
-`python tests/test_gimbal_axes.py` prints the optical axes of the original script."""
+`python tests/test_gimbal_axes.py` prints the optical axis for a few pan/tilt angles."""
 import os
 import sys
 
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, ROOT)
 mujoco = pytest.importorskip("mujoco")
 
 XML = os.path.join(ROOT, "models", "quadcopter.xml")
@@ -54,8 +54,8 @@ def test_neutral_points_straight_down_and_pan_alone_does_not_move_it():
 
 def test_tilt_convention_matches_numpy_camera_model():
     """SurveillanceCamera.gimbal_pitch (0 = forward, -90 deg = nadir) <-> MuJoCo tilt = -(90 deg + pitch)."""
-    from anomaly_detection import SurveillanceCamera
-    from demo_flight import tilt_from_numpy_pitch
+    from hoverwise.vision.anomaly_detection import SurveillanceCamera
+    from hoverwise.mujoco_env.demo_flight import tilt_from_numpy_pitch
     model, data, cam = _setup()
     for pitch_deg in (-90, -60, -45, -20, 0):
         _, R = SurveillanceCamera(gimbal_pitch_deg=pitch_deg).get_camera_pose(np.zeros(3), np.eye(3))
@@ -74,8 +74,8 @@ def test_camera_image_up_is_world_up_when_looking_forward():
 
 
 def test_gimbal_ranges_enforced_by_bridge():
-    import mujoco_sim
-    from dynamics import QuadcopterParams
+    from hoverwise.mujoco_env import mujoco_sim
+    from hoverwise.dynamics import QuadcopterParams
     sim = mujoco_sim.MuJoCoQuadcopterSim(engine=mujoco, params=QuadcopterParams())
     sim.reset(np.array([0, 0, 2.0]), np.zeros(3))
     sim.set_gimbal(10.0, -10.0)
@@ -100,8 +100,8 @@ def test_servo_step_response_is_fast_and_well_damped(joint, act, step):
 
 
 def test_aim_gimbal_points_at_target_for_arbitrary_pose():
-    from demo_flight import aim_gimbal, gimbal_pivot_world
-    from mujoco_sim import euler_to_quat, quat_to_rot_matrix
+    from hoverwise.mujoco_env.demo_flight import aim_gimbal, gimbal_pivot_world
+    from hoverwise.mujoco_env.mujoco_sim import euler_to_quat, quat_to_rot_matrix
     model, data, cam = _setup()
     rng = np.random.default_rng(3)
     for _ in range(10):

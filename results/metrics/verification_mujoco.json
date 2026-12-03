@@ -1,5 +1,5 @@
 {
-  "engine": "MuJoCo 3.17.0",
+  "engine": "MuJoCo 4.0.1",
   "is_real_mujoco": true,
   "allocation_consistent": true,
   "M_mjcf": [
@@ -29,28 +29,28 @@
     ]
   ],
   "open_loop": {
-    "pos_diff_max_m": 0.014604801833486836,
-    "att_diff_max_deg": 0.2790112038363512,
-    "omega_diff_max": 0.0300843917531817,
-    "att_excursion_deg": 5.950481788275623
+    "pos_diff_max_m": 0.014604860873443093,
+    "att_diff_max_deg": 0.27901178986900854,
+    "omega_diff_max": 0.030084391740456413,
+    "att_excursion_deg": 5.950481788275522
   },
   "closed_loop": {
     "Cascaded PID": {
-      "rmse_engine": 0.003244002616111092,
-      "max_error_engine": 0.011917833176962045,
-      "rmse_numpy": 0.003672954305340805,
-      "max_error_numpy": 0.011946945964654176,
-      "cross_engine_rms_m": 0.0011991569142084876,
-      "max_tilt_engine_deg": 23.81393399205481,
+      "rmse_engine": 0.0032440026499501924,
+      "max_error_engine": 0.011917833176962933,
+      "rmse_numpy": 0.003672954305341274,
+      "max_error_numpy": 0.011946945964656841,
+      "cross_engine_rms_m": 0.001199156986518767,
+      "max_tilt_engine_deg": 23.813927523611717,
       "finite": true
     },
     "Sliding Mode": {
-      "rmse_engine": 0.0028025889966429175,
-      "max_error_engine": 0.0085494898711036,
-      "rmse_numpy": 0.0033027698025340523,
-      "max_error_numpy": 0.008557350328838087,
-      "cross_engine_rms_m": 0.0013660796359731956,
-      "max_tilt_engine_deg": 24.5559309438303,
+      "rmse_engine": 0.002802588900661956,
+      "max_error_engine": 0.008549489871099603,
+      "rmse_numpy": 0.0033027698025345316,
+      "max_error_numpy": 0.008557350328833646,
+      "cross_engine_rms_m": 0.0013660790634248015,
+      "max_tilt_engine_deg": 24.555924775543364,
       "finite": true
     }
   }

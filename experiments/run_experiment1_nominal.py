@@ -1,14 +1,15 @@
 """
-Experiment 1: Nominal trajectory tracking  -  Cascaded PID vs Sliding Mode
-=========================================================================
-Course: Advanced Robotics | Group 1 | Feedback control: Maanya Sri
+Experiment 1: nominal trajectory tracking, Cascaded PID vs Sliding Mode.
 
-Representative surveillance mission (missions.surveillance_mission):
+Surveillance mission (hoverwise/planning/references.py, surveillance_mission):
 takeoff -> hover -> straight leg -> 90 deg turn in place -> climbing leg ->
 turn to face an anomaly -> inspection arc keeping the camera on it (continuous
 yaw turn) -> turn -> return -> hover -> landing.
-Normal conditions: nominal parameters, no wind, small seeded sensor noise.
-Both controllers: same reference, initial state, dt, parameters and noise.
+Nominal parameters, no wind, small seeded sensor noise; both controllers see the
+same reference, initial state, dt, parameters and noise.
+
+Outputs: results/figures/exp1_*.png, results/metrics/exp1_nominal.{json,md}
+Run:     python experiments/run_experiment1_nominal.py
 """
 import os
 import sys
@@ -18,11 +19,11 @@ from common import *  # noqa: F401,F403
 from common import run_both, save_json, comparison_table, print_table, err_norm, FIG_DIR, MET_DIR
 import numpy as np
 
-import metrics as M
-from allocation import RotorAllocator
-from control_plots import standard_figures
-from dynamics import QuadcopterParams
-from missions import surveillance_mission
+from hoverwise.simulation import metrics as M
+from hoverwise.allocation import RotorAllocator
+from hoverwise.plots.control_plots import standard_figures
+from hoverwise.dynamics import QuadcopterParams
+from hoverwise.planning.references import surveillance_mission
 
 
 def phase_window(mission, index):
@@ -68,7 +69,7 @@ def run_experiment_1():
     standard_figures(runs, "exp1", FIG_DIR, "Exp 1 (nominal)", params.mass, f_max)
     save_json(dict(description="Experiment 1 nominal surveillance mission", dt=0.01,
                    mission_duration=mission.total_time, metrics=res), "exp1_nominal.json")
-    with open(os.path.join(MET_DIR, "exp1_nominal.md"), "w") as f:
+    with open(os.path.join(MET_DIR, "exp1_nominal.md"), "w", encoding="utf-8") as f:
         f.write("# Experiment 1 - nominal tracking (custom NumPy simulator)\n\n" + md + "\n")
     print("Figures: results/figures/exp1_*.png   Metrics: results/metrics/exp1_nominal.{json,md}")
     return runs, res

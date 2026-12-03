@@ -1,28 +1,28 @@
 {
   "finite": true,
   "flight_time_s": 33.335,
-  "max_altitude_m": 2.5006953220502415,
-  "position_rmse_m": 0.0020111244910998305,
-  "position_max_error_m": 0.008191756014972018,
-  "hover_position_rmse_m": 0.00212106926151276,
-  "max_roll_pitch_deg": 15.451509438518508,
-  "touchdown_height_m": 0.2000743369949377,
-  "final_height_m": 0.19790179455054577,
-  "final_xy_error_m": 7.426469799817973e-06,
-  "touchdown_vertical_speed_mps": -0.0015055727452655294,
+  "max_altitude_m": 2.5006953220382617,
+  "position_rmse_m": 0.0020111257864735207,
+  "position_max_error_m": 0.008191756014971352,
+  "hover_position_rmse_m": 0.0021210692838230316,
+  "max_roll_pitch_deg": 15.451509749854104,
+  "touchdown_height_m": 0.20007433699513522,
+  "final_height_m": 0.1979017945505462,
+  "final_xy_error_m": 7.426465102923554e-06,
+  "touchdown_vertical_speed_mps": -0.0015055727456003982,
   "thrust_min_N": 0.298,
-  "thrust_max_N": 3.3544324800529024,
+  "thrust_max_N": 3.3544324800528886,
   "prop_mean_speed_rad_s": [
-    35.41415107084159,
-    -35.26962072731968,
-    35.23267989597111,
-    -35.37532703150002
+    35.414151087614435,
+    -35.26962072514582,
+    35.23267988687022,
+    -35.3753270221545
   ],
   "prop_mean_speed_rpm": [
-    338.18023189965464,
-    336.8000687837578,
-    336.4473098290948,
-    337.8094896333344
+    338.18023205982354,
+    336.80006876299893,
+    336.44730974218777,
+    337.80948954409126
   ],
   "prop_directions": [
     "CCW",
@@ -30,17 +30,17 @@
     "CCW",
     "CW"
   ],
-  "physical_rotor_speed_hover_rad_s": 294.94675174481233,
+  "physical_rotor_speed_hover_rad_s": 294.94675173678127,
   "gimbal_pan_range_deg": [
-    -89.98629346105008,
-    89.98686164246
+    -89.98629346111406,
+    89.98686164247505
   ],
   "gimbal_tilt_range_deg": [
     -89.71113931257973,
-    0.05370026299650452
+    0.053700301950851105
   ],
   "gimbal_servo_error_p95_deg": 2.0010167730293054,
-  "anomaly_los_error_mean_deg": 0.5333731918713331,
-  "anomaly_los_error_max_deg": 2.5181704290312243,
+  "anomaly_los_error_mean_deg": 0.5333731760112193,
+  "anomaly_los_error_max_deg": 2.518170317781708,
   "controller": "Cascaded PID"
 }

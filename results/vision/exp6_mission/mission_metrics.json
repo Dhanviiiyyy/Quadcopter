@@ -1,0 +1,339 @@
+{
+  "static_clean": {
+    "controller": "Cascaded PID",
+    "seed": 1,
+    "metrics": {
+      "finite": true,
+      "aborted": false,
+      "t_takeoff_end_s": 5.0,
+      "t_acquired_s": 5.2,
+      "acquisition_delay_s": 0.20000000000000018,
+      "t_land_start_s": 16.0,
+      "t_end_s": 25.310000000000002,
+      "modes_visited": [
+        "TAKEOFF",
+        "ACQUIRE",
+        "TRACKING",
+        "COAST",
+        "HOVER",
+        "LAND"
+      ],
+      "time_in_mode_s": {
+        "TAKEOFF": 5.0,
+        "ACQUIRE": 0.2,
+        "TRACKING": 10.64,
+        "COAST": 0.12,
+        "HOVER": 0.04,
+        "LAND": 9.32
+      },
+      "static_track": {
+        "seconds": 6.8,
+        "image_rmse_px": 1.6198594224926663,
+        "image_max_px": 4.127596585050509,
+        "feature_rmse_xy_norm": 0.006006975714879911,
+        "feature_rmse_Z_m": 0.007930411428401698,
+        "feature_rmse_alpha_deg": 0.16378798248911972,
+        "world_xy_rmse_m": 0.010915360475114653,
+        "world_xy_max_m": 0.02197292622921859,
+        "world_z_rmse_m": 0.0075706410588752375,
+        "world_yaw_rmse_deg": 0.09375770205766454
+      },
+      "moving_track": {
+        "seconds": 0.0,
+        "image_rmse_px": NaN,
+        "image_max_px": NaN,
+        "feature_rmse_xy_norm": NaN,
+        "feature_rmse_Z_m": NaN,
+        "feature_rmse_alpha_deg": NaN,
+        "world_xy_rmse_m": NaN,
+        "world_xy_max_m": NaN,
+        "world_z_rmse_m": NaN,
+        "world_yaw_rmse_deg": NaN
+      },
+      "loss_events": [],
+      "xy_tolerance_m": 0.1,
+      "short_dropout_runs": 2,
+      "detection_rate_all_frames": 0.7472353870458136,
+      "detection_rate_when_visible": 1.0,
+      "landing": {
+        "start_xy_error_to_target_m": 0.0028450109839492535,
+        "touchdown_vz_mps": -0.1674809024535769,
+        "max_descent_speed_mps": 0.7777536660880141,
+        "final_height_m": 0.015544301077952247,
+        "final_xy_error_to_target_m": 0.012520529608482335,
+        "final_tilt_deg": 0.15278305737911319
+      },
+      "rotor_thrust_min_N": 1.4378539984153773,
+      "rotor_thrust_max_N": 3.5355529270201353,
+      "rotor_saturation_fraction": 0.0,
+      "max_tilt_deg": 14.280287183892693
+    }
+  },
+  "moving_line_noisy": {
+    "controller": "Cascaded PID",
+    "seed": 1,
+    "metrics": {
+      "finite": true,
+      "aborted": false,
+      "t_takeoff_end_s": 5.0,
+      "t_acquired_s": 5.44,
+      "acquisition_delay_s": 0.4400000000000004,
+      "t_land_start_s": 30.0,
+      "t_end_s": 39.29,
+      "modes_visited": [
+        "TAKEOFF",
+        "ACQUIRE",
+        "TRACKING",
+        "COAST",
+        "HOVER",
+        "SEARCH",
+        "LAND"
+      ],
+      "time_in_mode_s": {
+        "TAKEOFF": 5.0,
+        "ACQUIRE": 0.44,
+        "TRACKING": 18.52,
+        "COAST": 2.92,
+        "HOVER": 1.52,
+        "SEARCH": 1.6,
+        "LAND": 9.3
+      },
+      "static_track": {
+        "seconds": 4.54,
+        "image_rmse_px": 13.058582309948962,
+        "image_max_px": 19.76860371203574,
+        "feature_rmse_xy_norm": 0.04842555206791654,
+        "feature_rmse_Z_m": 0.007323668295541175,
+        "feature_rmse_alpha_deg": 0.1799957391055932,
+        "world_xy_rmse_m": 0.166644337483488,
+        "world_xy_max_m": 0.23883362315516235,
+        "world_z_rmse_m": 0.006679946224917144,
+        "world_yaw_rmse_deg": 0.07313318128096295
+      },
+      "moving_track": {
+        "seconds": 8.93,
+        "image_rmse_px": 9.427952140435128,
+        "image_max_px": 20.10608406723743,
+        "feature_rmse_xy_norm": 0.03496197186141953,
+        "feature_rmse_Z_m": 0.006195066651911058,
+        "feature_rmse_alpha_deg": 0.15419878776136936,
+        "world_xy_rmse_m": 0.1171975135223414,
+        "world_xy_max_m": 0.2459949848959965,
+        "world_z_rmse_m": 0.0044677182164404375,
+        "world_yaw_rmse_deg": 0.06726227674623009
+      },
+      "loss_events": [
+        {
+          "t_start_s": 14.040000000000001,
+          "t_end_s": 17.6,
+          "duration_s": 3.5600000000000005,
+          "modes": [
+            "COAST",
+            "HOVER",
+            "SEARCH"
+          ],
+          "world_xy_error_at_loss_start_m": 0.05291390338859413,
+          "world_xy_error_max_during_m": 1.311338237370904,
+          "world_xy_error_at_reacquisition_m": 1.3152258173629896,
+          "reacquired": true,
+          "reacquisition_delay_s": 0.0,
+          "time_to_xy_within_tol_s": 3.009999999999998
+        }
+      ],
+      "xy_tolerance_m": 0.1,
+      "short_dropout_runs": 46,
+      "detection_rate_all_frames": 0.6663275686673449,
+      "detection_rate_when_visible": 0.8002481389578163,
+      "landing": {
+        "start_xy_error_to_target_m": 0.06997114598357056,
+        "touchdown_vz_mps": -0.17725531031891642,
+        "max_descent_speed_mps": 0.7653290254032932,
+        "final_height_m": 0.01541611254651898,
+        "final_xy_error_to_target_m": 0.07488706789778847,
+        "final_tilt_deg": 1.8520753012126048
+      },
+      "rotor_thrust_min_N": 1.4555987909680406,
+      "rotor_thrust_max_N": 3.491766477054219,
+      "rotor_saturation_fraction": 0.0,
+      "max_tilt_deg": 18.33326125041683
+    }
+  },
+  "moving_circle_noisy": {
+    "controller": "Cascaded PID",
+    "seed": 1,
+    "metrics": {
+      "finite": true,
+      "aborted": false,
+      "t_takeoff_end_s": 5.0,
+      "t_acquired_s": 5.44,
+      "acquisition_delay_s": 0.4400000000000004,
+      "t_land_start_s": 30.0,
+      "t_end_s": 39.300000000000004,
+      "modes_visited": [
+        "TAKEOFF",
+        "ACQUIRE",
+        "TRACKING",
+        "COAST",
+        "HOVER",
+        "SEARCH",
+        "LAND"
+      ],
+      "time_in_mode_s": {
+        "TAKEOFF": 5.0,
+        "ACQUIRE": 0.44,
+        "TRACKING": 18.52,
+        "COAST": 2.92,
+        "HOVER": 1.52,
+        "SEARCH": 1.6,
+        "LAND": 9.31
+      },
+      "static_track": {
+        "seconds": 4.54,
+        "image_rmse_px": 12.900267220557561,
+        "image_max_px": 20.20332473138376,
+        "feature_rmse_xy_norm": 0.047838467235697096,
+        "feature_rmse_Z_m": 0.006702956949029478,
+        "feature_rmse_alpha_deg": 7.4311165749152055,
+        "world_xy_rmse_m": 0.16462641504319256,
+        "world_xy_max_m": 0.24086817527827145,
+        "world_z_rmse_m": 0.006498088380055868,
+        "world_yaw_rmse_deg": 7.348301672144372
+      },
+      "moving_track": {
+        "seconds": 8.93,
+        "image_rmse_px": 10.384153327424798,
+        "image_max_px": 20.143663435560075,
+        "feature_rmse_xy_norm": 0.03850788283926692,
+        "feature_rmse_Z_m": 0.004622789933088897,
+        "feature_rmse_alpha_deg": 7.608199203931897,
+        "world_xy_rmse_m": 0.12964152066087106,
+        "world_xy_max_m": 0.24611008233713058,
+        "world_z_rmse_m": 0.004153776336757806,
+        "world_yaw_rmse_deg": 7.2608980017609674
+      },
+      "loss_events": [
+        {
+          "t_start_s": 14.040000000000001,
+          "t_end_s": 17.6,
+          "duration_s": 3.5600000000000005,
+          "modes": [
+            "COAST",
+            "HOVER",
+            "SEARCH"
+          ],
+          "world_xy_error_at_loss_start_m": 0.053015720274099225,
+          "world_xy_error_max_during_m": 1.2901891007733381,
+          "world_xy_error_at_reacquisition_m": 1.2939465659111478,
+          "reacquired": true,
+          "reacquisition_delay_s": 0.0,
+          "time_to_xy_within_tol_s": 2.9399999999999977
+        }
+      ],
+      "xy_tolerance_m": 0.1,
+      "short_dropout_runs": 46,
+      "detection_rate_all_frames": 0.6663275686673449,
+      "detection_rate_when_visible": 0.8004956629491945,
+      "landing": {
+        "start_xy_error_to_target_m": 0.07678127583493972,
+        "touchdown_vz_mps": -0.18011336745129092,
+        "max_descent_speed_mps": 0.7656115985264725,
+        "final_height_m": 0.015398462063262997,
+        "final_xy_error_to_target_m": 0.07409315643809604,
+        "final_tilt_deg": 1.801255367185334
+      },
+      "rotor_thrust_min_N": 0.822776317326392,
+      "rotor_thrust_max_N": 3.6998105833564647,
+      "rotor_saturation_fraction": 0.0,
+      "max_tilt_deg": 21.163919060182316
+    }
+  },
+  "moving_line_noisy_smc": {
+    "controller": "Sliding Mode",
+    "seed": 1,
+    "metrics": {
+      "finite": true,
+      "aborted": false,
+      "t_takeoff_end_s": 5.0,
+      "t_acquired_s": 5.44,
+      "acquisition_delay_s": 0.4400000000000004,
+      "t_land_start_s": 30.0,
+      "t_end_s": 39.29,
+      "modes_visited": [
+        "TAKEOFF",
+        "ACQUIRE",
+        "TRACKING",
+        "COAST",
+        "HOVER",
+        "SEARCH",
+        "LAND"
+      ],
+      "time_in_mode_s": {
+        "TAKEOFF": 5.0,
+        "ACQUIRE": 0.44,
+        "TRACKING": 18.56,
+        "COAST": 2.88,
+        "HOVER": 1.52,
+        "SEARCH": 1.6,
+        "LAND": 9.3
+      },
+      "static_track": {
+        "seconds": 4.54,
+        "image_rmse_px": 13.033673010715345,
+        "image_max_px": 19.53909663006252,
+        "feature_rmse_xy_norm": 0.04833318012903509,
+        "feature_rmse_Z_m": 0.0074732718357063506,
+        "feature_rmse_alpha_deg": 0.14147969769340452,
+        "world_xy_rmse_m": 0.16601329707268175,
+        "world_xy_max_m": 0.23640654727558072,
+        "world_z_rmse_m": 0.007218088638402801,
+        "world_yaw_rmse_deg": 0.056223796851631126
+      },
+      "moving_track": {
+        "seconds": 8.93,
+        "image_rmse_px": 9.389698555434924,
+        "image_max_px": 19.48329547187821,
+        "feature_rmse_xy_norm": 0.03482011488734352,
+        "feature_rmse_Z_m": 0.006092833363653739,
+        "feature_rmse_alpha_deg": 0.1531766616648933,
+        "world_xy_rmse_m": 0.11674813705771367,
+        "world_xy_max_m": 0.2434626591954266,
+        "world_z_rmse_m": 0.005061454389018724,
+        "world_yaw_rmse_deg": 0.05786200647793022
+      },
+      "loss_events": [
+        {
+          "t_start_s": 14.040000000000001,
+          "t_end_s": 17.6,
+          "duration_s": 3.5600000000000005,
+          "modes": [
+            "COAST",
+            "HOVER",
+            "SEARCH"
+          ],
+          "world_xy_error_at_loss_start_m": 0.05196125506159445,
+          "world_xy_error_max_during_m": 1.3133902519127802,
+          "world_xy_error_at_reacquisition_m": 1.3173507166703544,
+          "reacquired": true,
+          "reacquisition_delay_s": 0.0,
+          "time_to_xy_within_tol_s": 3.219999999999999
+        }
+      ],
+      "xy_tolerance_m": 0.1,
+      "short_dropout_runs": 45,
+      "detection_rate_all_frames": 0.6673448626653102,
+      "detection_rate_when_visible": 0.8029739776951673,
+      "landing": {
+        "start_xy_error_to_target_m": 0.07270619681929352,
+        "touchdown_vz_mps": -0.18512182310888672,
+        "max_descent_speed_mps": 0.7674373797038432,
+        "final_height_m": 0.06482155523425553,
+        "final_xy_error_to_target_m": 0.0752097182804919,
+        "final_tilt_deg": 0.5179442193513855
+      },
+      "rotor_thrust_min_N": 1.6200089238685778,
+      "rotor_thrust_max_N": 3.2435033741770876,
+      "rotor_saturation_fraction": 0.0,
+      "max_tilt_deg": 16.305600917759158
+    }
+  }
+}

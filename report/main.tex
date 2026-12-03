@@ -1,0 +1,559 @@
+% Hoverwise technical report. Compile with: pdflatex main.tex (twice), or upload this folder to Overleaf.
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,multirow}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=1pt,topsep=3pt}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{3em}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\renewcommand{\arraystretch}{1.15}
+
+\title{\textbf{Hoverwise: a 6-DOF Quadcopter for\\ Autonomous Aerial Surveillance}\\[4pt]
+\large Technical report --- AI4000 Robot Modeling and Control}
+\author{Group 1: Shreedhanvi, Rishika, Maanya Sri, Charitha Sri}
+\date{Simulation only (MuJoCo 4.0.1 and a NumPy model of the same vehicle)}
+
+\begin{document}
+\maketitle
+\vspace{-6pt}
+\begin{abstract}
+\noindent We model, plan for and control a six-degree-of-freedom, underactuated quadcopter for a surveillance task: take off, fly a
+collision-free route through obstacles, hover over or track a ground target with a downward camera, return and land. Forward,
+velocity and inverse kinematics, Newton--Euler dynamics, constrained rotor allocation, A* and RRT* path planning, minimum-snap and
+minimum-jerk trajectories, a cascaded PID/computed-torque controller and a sliding-mode controller are implemented in NumPy. In
+MuJoCo the planned obstacle-avoiding flight is tracked to 1.7\,mm RMSE with 0.55\,m clearance. Nominal and challenging experiments
+(wind, force pulses, payload, large initial error) and four comparative studies quantify the design choices; image-based visual
+servoing removes the 0.6\,m error that a GPS bias causes in a position-based loop.
+\end{abstract}
+
+% =====================================================================================================
+\section{Problem formulation}
+\textbf{Robot.} A quadcopter in X configuration: one rigid body with a floating base and six degrees of freedom
+$\mathbf q = [x,\,y,\,z,\,\phi,\,\theta,\,\psi]^\top$ (position and ZYX Euler angles), driven by four rotors. It is spatial, not planar,
+and \emph{underactuated}: six degrees of freedom but only four inputs, the rotor thrusts $f_1,\dots,f_4$.
+Parameters: $m = 1.05$\,kg, $J = \mathrm{diag}(8.1,\,8.1,\,14.2)\times10^{-3}$\,kg\,m$^2$, arm $d = 0.225$\,m
+(lever $a = d/\sqrt2 = 0.159$\,m), $k_t = 2.98\times10^{-5}$\,N/(rad/s)$^2$, yaw-torque ratio $k = 0.0383$\,m,
+rotor thrust $f_i\in[0.298,\,12]$\,N, tilt limited to $30^\circ$.
+
+\textbf{Task.} Surveillance: take off, fly a collision-free route through obstacles (pillars, trees) to viewpoints, hover over or track a
+ground target with a downward camera, return and land, while rejecting wind, force pulses and payload changes. The project must
+(i) model the kinematics and dynamics, (ii) plan a path and a dynamically feasible trajectory, (iii) design and tune a feedback
+controller that executes it, and (iv) evaluate it in nominal and challenging conditions with quantitative comparisons.
+Table~\ref{tab:req} maps each course requirement to the report and the code.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Course requirements and where they are met.}\label{tab:req}
+\begin{tabularx}{\textwidth}{@{}p{3.0cm}Yp{4.9cm}@{}}
+\toprule
+Requirement & In Hoverwise & Code \\
+\midrule
+Forward kinematics & Body pose $T^W_B(\mathbf q)$; rotor, camera and pan--tilt gimbal poses by composition (\S\ref{sec:fk}) & \code{kinematics.py}, \code{vision/camera.py} \\
+Velocity kinematics & Analytical Jacobian $\bm\omega = W(\bm\eta)\dot{\bm\eta}$, singularity at $\theta=\pm90^\circ$; camera and gimbal Jacobians (\S\ref{sec:vk}) & \code{kinematics.py} \\
+Inverse kinematics & Flat outputs $(x,y,z,\psi)$ $\to$ thrust direction $\to$ attitude; gimbal pointing (\S\ref{sec:ik}) & \code{kinematics.py}, \code{control/} \\
+Dynamic simulation & Newton--Euler 12-state model, RK4 at 100\,Hz; MJCF model in MuJoCo (\S\ref{sec:dyn}) & \code{dynamics.py}, \code{models/}, \code{mujoco\_env/} \\
+Path planning & 3-D A* and RRT* on inflated obstacles (\S\ref{sec:pp}) & \code{planning/path\_planning.py} \\
+Trajectory generation & Minimum-snap and minimum-jerk polynomials with feasibility checks (\S\ref{sec:traj}) & \code{planning/trajectory.py} \\
+Control & Cascaded PID with computed-torque attitude loop; sliding-mode control; constrained allocation (\S\ref{sec:ctrl}) & \code{control/}, \code{allocation.py} \\
+$\ge 3$ experiments & E1 nominal; E2 disturbances; E3 large initial error, payload, fast reference; more in \S\ref{sec:exp} & \code{experiments/} \\
+Comparative study & PID vs SMC; A* vs RRT*; min-snap vs min-jerk; IBVS vs PBVS (\S\ref{sec:cmp}) & \code{results/} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================================================
+\section{Assumptions}
+\begin{itemize}
+\item Rigid body, symmetric X frame; rotor thrust $f_i = k_t\Omega_i^2$ and reaction torque $k f_i$; first-order motor lag (20\,ms);
+linear translational and rotational drag. The NumPy model can add ground effect and rotor gyroscopic torque; these are switched off
+whenever it is compared with MuJoCo, which does not model them.
+\item The full state is measured with additive Gaussian noise ($\sigma$ = 1\,cm, 2\,cm/s, $0.3^\circ$, 0.01\,rad/s); there is no state estimator.
+\item Static, known obstacles (spheres, boxes, cylinders), inflated by a 0.60\,m safety margin (robot radius 0.325\,m).
+\item Vision: a synthetic pinhole camera ($320\times240$\,px, $80^\circ$ field of view) rendered from the true pose; one coloured target;
+no lens distortion or clutter.
+\item Euler angles are valid because the commanded tilt is limited to $30^\circ$, far from the $\theta=\pm90^\circ$ singularity.
+\end{itemize}
+
+% =====================================================================================================
+\section{Methodology}
+\textbf{What we implemented and what libraries do.} All core algorithms (kinematics, Jacobians, inverse kinematics, dynamics and RK4,
+allocation, A*/RRT*, trajectory optimisation, PID/SMC and IBVS) are written in plain Python with NumPy and \code{numpy.linalg}.
+MuJoCo provides the physics simulation, the MJCF model, the viewer and cross-checking; OpenCV is used only for colour segmentation of
+camera images, and Matplotlib for plots. No control, planning or robotics library is used.
+
+\subsection{Frames, rigid motion and forward kinematics}\label{sec:fk}
+The world frame $\{W\}$ has $x$ forward, $y$ left and $z$ up; the body frame $\{B\}$ is at the centre of mass with $z_B$ along the thrust.
+With ZYX Euler angles $R(\bm\eta) = R_z(\psi)R_y(\theta)R_x(\phi)$,
+\begin{gather}
+T^W_B(\mathbf q) = \begin{bmatrix} R(\bm\eta) & \mathbf p\\ \mathbf 0^\top & 1\end{bmatrix},\qquad
+T^W_{r_i} = T^W_B\,T^B_{r_i},\quad \mathbf r_i^B = a(\pm1,\,\pm1,\,0),\\
+T^W_C = T^W_B\,T^B_C \;\Rightarrow\; R_{wc} = R\,R_{bc},\quad \mathbf p_c = \mathbf p + R\,\mathbf r_{bc}.
+\end{gather}
+A quadcopter has no joints, so its configuration \emph{is} the body pose; forward kinematics locates the parts attached to the body.
+The rotor positions give the lever arms of the allocation matrix, and the camera pose is used for projection. The MuJoCo model also
+carries a 2-DOF pan ($\alpha$)--tilt ($\beta$) camera gimbal, a small serial chain:
+\begin{gather}
+R_{bg} = R_z(\alpha)R_y(\beta),\qquad \mathbf p_{cam} = \mathbf p + R\big(\mathbf r_{piv} + R_{bg}\,\mathbf r_\ell\big),\\
+\mathbf a^B = R_{bg}\begin{bmatrix}0\\ 0\\ -1\end{bmatrix} = \begin{bmatrix}-\sin\beta\cos\alpha\\ -\sin\beta\sin\alpha\\ -\cos\beta\end{bmatrix},
+\end{gather}
+with pivot $\mathbf r_{piv} = (0.075,\,0,\,-0.100)$\,m and lens offset $\mathbf r_\ell = (0,\,0,\,-0.059)$\,m.
+
+\subsection{Velocity kinematics}\label{sec:vk}
+Gyroscopes measure body rates $\bm\omega$, not Euler-angle rates. They are related by the analytical (angle-rate) Jacobian
+\begin{equation}
+\bm\omega = W(\bm\eta)\,\dot{\bm\eta},\qquad
+W = \begin{bmatrix}1&0&-s_\theta\\ 0&c_\phi&s_\phi c_\theta\\ 0&-s_\phi&c_\phi c_\theta\end{bmatrix},\qquad \det W = \cos\theta .
+\end{equation}
+$W$ is singular at $\theta=\pm90^\circ$, a representation singularity rather than a lost direction of motion; the code guards
+$|\cos\theta|\ge10^{-4}$ and the controllers keep $|\theta|\le30^\circ$. The camera and gimbal velocities follow by differentiating the poses:
+\begin{equation}
+\dot{\mathbf p}_c = \mathbf v + R(\bm\omega\times\mathbf r_{bc}),\qquad
+\bm\omega^B_{cam} = \bm\omega + J_g(\alpha)\begin{bmatrix}\dot\alpha\\ \dot\beta\end{bmatrix},\qquad
+J_g = \begin{bmatrix}\mathbf e_z & R_z(\alpha)\mathbf e_y\end{bmatrix}.
+\end{equation}
+These relations agree with finite differences of the MuJoCo camera pose to $10^{-7}$.
+
+\subsection{Inverse kinematics of an underactuated vehicle}\label{sec:ik}
+Manipulator inverse kinematics finds joint variables for a desired end-effector pose. Here the configuration already is the pose, but
+only four quantities can be chosen freely: the \emph{flat outputs} $(x,y,z,\psi)$. Given a commanded acceleration $\mathbf a_c$ and yaw
+$\psi_d$, the required thrust vector fixes the thrust magnitude and the body $z$-axis, and the yaw fixes the rest of the attitude
+(differential flatness):
+\begin{gather}
+\mathbf F = m(\mathbf a_c + g\,\mathbf e_3) + D_v\mathbf v_d,\qquad T = \mathbf F\cdot R\,\mathbf e_3,\\
+\mathbf f' = R_z(\psi_d)^\top\mathbf F,\qquad \theta_d = \operatorname{atan2}(f'_1,\,f'_3),\qquad
+\phi_d = \operatorname{atan2}\!\Big(-f'_2,\,\sqrt{f_1'^2+f_3'^2}\Big).
+\end{gather}
+Pointing the gimbal at a target $\mathbf P_t$ is a closed-form inverse kinematics problem: with $\mathbf d = R^\top(\mathbf P_t - \mathbf p_{piv})$,
+$\alpha = \operatorname{atan2}(d_y,\,d_x)$ and $\beta = -\operatorname{atan2}\big(\sqrt{d_x^2+d_y^2},\,-d_z\big)$.
+
+\subsection{Dynamics, allocation and simulation}\label{sec:dyn}
+\begin{gather}
+m\dot{\mathbf v} = T\,R\,\mathbf e_3 - mg\,\mathbf e_3 - D_v(\mathbf v - \mathbf v_w) + \mathbf F_d,\qquad
+J\dot{\bm\omega} = \bm\tau - \bm\omega\times J\bm\omega - D_\omega\bm\omega + \bm\tau_d,\\
+\dot{\mathbf p} = \mathbf v,\qquad \dot{\bm\eta} = W^{-1}\bm\omega,\\
+\begin{bmatrix}T\\ \tau_\phi\\ \tau_\theta\\ \tau_\psi\end{bmatrix} =
+\underbrace{\begin{bmatrix}1&1&1&1\\ -a&-a&a&a\\ -a&a&a&-a\\ -k&k&-k&k\end{bmatrix}}_{M}
+\begin{bmatrix}f_1\\ f_2\\ f_3\\ f_4\end{bmatrix},\qquad
+\min_{\mathbf f}\ \big\|S(M\mathbf f - \mathbf u)\big\|^2\ \ \text{s.t.}\ \ f_{\min}\le f_i\le f_{\max}.
+\end{gather}
+Forward dynamics integrates the 12-state model with fourth-order Runge--Kutta at $\Delta t = 0.01$\,s. Inverse dynamics maps the desired
+motion to $[T,\bm\tau]$ (flatness and computed torque) and then to rotor thrusts by \emph{constrained allocation}. This is solved exactly
+by enumerating the $3^4 = 81$ active sets, with priority roll/pitch $\to$ thrust $\to$ yaw when the rotors saturate. In MuJoCo the
+same thrusts are applied at the four rotor sites of the MJCF model. The rotor numbering and spin directions that fix the signs of $M$
+are shown in Figure~\ref{fig:rotor}: for example, rotors 3 and 4 (left) faster than 1 and 2 (right) give a positive roll torque.
+
+\begin{figure}[!htbp]
+\centering\includegraphics[width=0.4\textwidth]{rotor_topview.png}
+\caption{Rotor layout in code order (top view): X configuration, rotor positions $a(\pm1,\pm1)$ and spin directions $\sigma_i$ that set
+the signs of the allocation matrix $M$.}\label{fig:rotor}
+\end{figure}
+
+\subsection{Path planning}\label{sec:pp}
+\textbf{A*} searches a 3-D voxel lattice (26-connectivity, Euclidean cost and admissible heuristic $h(n) = \|n - n_{goal}\|$) with exact
+clearance checks against obstacles inflated by the safety margin, followed by line-of-sight shortcutting.
+\textbf{RRT*} uses goal bias 0.15, steering step 1.2\,m, choose-parent and rewiring within $r_n = \min\{\gamma(\ln n/n)^{1/3},\,1.2\}$\,m,
+and the same shortcutting. Both return a waypoint list or an explicit failure status.
+
+\subsection{Trajectory generation}\label{sec:traj}
+Each axis is a piecewise polynomial through the waypoints that minimises
+\begin{equation}
+J_{snap} = \int_0^T \Big\|\frac{d^4\mathbf p}{dt^4}\Big\|^2 dt\ \ (\text{degree 7, } C^6)\qquad\text{or}\qquad
+J_{jerk} = \int_0^T \Big\|\frac{d^3\mathbf p}{dt^3}\Big\|^2 dt\ \ (\text{degree 5, } C^4),
+\end{equation}
+with rest at both ends, solved as one linear system in normalised time. Segment times are $\max(d/v_{avg},\,1\,\mathrm s)$, scaled
+uniformly until the required tilt ($\le30^\circ$), thrust and acceleration are feasible. If the sampled clearance is below 0.45\,m the
+pipeline inserts waypoints and re-solves.
+
+\subsection{Feedback controller design and tuning}\label{sec:ctrl}
+\textbf{Structure.} Because the vehicle is underactuated the controller is a cascade. An outer position loop chooses $\mathbf a_c$;
+flatness (\S\ref{sec:ik}) converts it into thrust and a desired attitude; an inner attitude loop computes the torques; and allocation
+(\S\ref{sec:dyn}) computes the rotor thrusts (Figure~\ref{fig:arch}).
+\begin{align}
+\text{PID:}\quad & \mathbf a_c = \mathbf a_d + K_p\mathbf e_p + K_d\mathbf e_v + K_i\!\int\!\mathbf e_p\,dt,\\
+\text{attitude:}\quad & \bm\tau = J\big(W\ddot{\bm\eta}_c + \dot W\dot{\bm\eta}\big) + \bm\omega\times J\bm\omega + D_\omega\bm\omega,\qquad
+\ddot{\bm\eta}_c = \ddot{\bm\eta}_d + K_{p\eta}\mathbf e_\eta + K_{d\eta}\dot{\mathbf e}_\eta,\\
+\text{SMC:}\quad & \mathbf s = \dot{\mathbf e} + \Lambda\mathbf e,\qquad \mathbf a_c = \mathbf a_d + \Lambda\dot{\mathbf e} + k\,\mathbf s + K\tanh(\mathbf s/\varepsilon),\\
+& V = \tfrac12 s^2,\qquad \dot V \le -k s^2 - (K\tanh 1 - \bar D)\,|s| < 0\quad\text{for } |s|>\varepsilon,\ \bar D < 0.76\,K.
+\end{align}
+
+\textbf{Why these controllers.} The computed-torque attitude loop is the course's inverse-dynamics (inner/outer-loop) control: with an
+exact model the Euler-angle errors obey linear, exponentially stable error dynamics. Cascaded PID is the standard flight-controller
+baseline, and its integral action removes steady errors from wind and payload. SMC is the classical robust alternative, with an
+explicit Lyapunov bound on the disturbances it rejects. Both share the reference, flatness, limits and allocation, so the comparison
+isolates the feedback law. Saturation handling: tilt $\le30^\circ$, torque $\le(1,1,0.3)$\,N\,m, conditional integration and an
+integral clamp (anti-windup), and a position-error clamp that bounds the approach speed.
+
+\textbf{Parameters and tuning.} PID gains come from pole placement of the per-axis error dynamics
+$(s+\kappa\omega_n)(s^2+2\zeta\omega_n s+\omega_n^2)$: position $\omega_n = 3.2$\,rad/s, $\zeta = 0.9$
+($K_p = 14.85$, $K_d = 6.56$, $K_i = 8.19$ for $x,y$); attitude $\omega_n = 14$\,rad/s, $\zeta = 0.7$, more than four times the position
+bandwidth (time-scale separation for the cascade). The design values were then selected by stage-wise sweeps (66 PID and 191 SMC
+designs) on a dedicated tuning mission that is never used for evaluation: nominal flight plus a robustness case (+10\,\% mass, 2\,m/s wind,
+2.2\,N force and 0.05\,N\,m torque pulses), with seeded sensor noise and the objective
+\begin{equation}
+J = \mathrm{RMSE} + 0.25\,e_{max} + 0.5\,\mathrm{RMSE}_{att} + 0.0005\,\mathrm{TV}(f) + 10\cdot(\text{fraction of time at a rotor limit}).
+\end{equation}
+Selected SMC gains: $\Lambda_p = 4$, $k_p = 2$, $K_p = 2$, $\varepsilon_p = 1$; $\Lambda_\eta = 12$, $k_\eta = 8$, $K_\eta = 15$,
+$\varepsilon_\eta = 2$. The sweeps are in \code{results/tuning/}; the procedure is \code{experiments/run\_tuning.py}.
+
+\subsection{Vision-based control (extension)}
+A downward pinhole camera ($f = 190.7$\,px) observes a red disk; OpenCV HSV segmentation gives its centroid and area. The image is
+de-rotated into a virtual level, yaw-following camera using the measured roll and pitch. This gives features
+$\mathbf s = [x_v,\,y_v,\,\hat Z,\,\alpha]^\top$ with a $4\times4$ interaction matrix $L_v$ ($\det L_v = 1/Z^2$). The PI-IBVS law
+$\mathbf u_c = -\hat L_v^{-1}\big(\Lambda\mathbf e + \Lambda_i\!\int\!\mathbf e\,dt\big)$ produces velocity set-points for the \emph{same}
+PID/SMC flight controller. A target-loss state machine (TRACKING $\to$ COAST $\to$ HOVER $\to$ SEARCH) handles occlusions.
+
+\begin{figure}[!htbp]
+\centering\includegraphics[width=\textwidth]{control_architecture.png}
+\caption{Architecture: planning (A*/RRT* $\to$ minimum snap) or IBVS set-points feed one cascaded controller (PID or SMC), then
+allocation and the plant.}\label{fig:arch}
+\end{figure}
+
+\subsection{Simulation set-up}
+The vehicle exists as an MJCF model in \textbf{MuJoCo 4.0.1} (frame, rotors with spinning propellers, battery, gimbal, and a scene with
+obstacles) and as a NumPy implementation of the same equations. MuJoCo runs the planned obstacle-avoidance flights and the demos, and
+is the reference against which the NumPy model is verified (\S\ref{sec:mj}). The seeded experiment batches (disturbance classes, gain
+sweeps, vision runs) use the NumPy model, which includes the extra effects listed in Section~2 and is much faster; its closed-loop
+agreement with MuJoCo is reported in Table~\ref{tab:mj}. Figure~\ref{fig:sim} shows the simulation: panels (a)--(c) are rendered
+from the MuJoCo planned flight reported in Table~\ref{tab:nom} (M1, PID), and panel (d) is a frame of the synthetic camera used by IBVS.
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth]{sim_mujoco_scene.png}
+\caption{MuJoCo scene: the quadcopter on its planned route among the pillars and trees, above the landing pad ($t = 24$\,s).}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth]{sim_mujoco_chase.png}
+\caption{Chase camera: flying past a pillar next to the red vehicle ($t = 11$\,s).}
+\end{subfigure}\\[6pt]
+\begin{subfigure}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth]{sim_mujoco_model.png}
+\caption{The MJCF model: X frame, four propellers, landing gear and the pan--tilt camera gimbal under the body.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth,height=0.5625\textwidth,keepaspectratio]{sim_ibvs_frame.png}
+\caption{Synthetic downward camera (V5, IBVS, $t = 12$\,s): OpenCV detection (green box and cross), heading marker (blue) and
+desired image point (white).}
+\end{subfigure}
+\caption{Simulation renders. (a)--(c) MuJoCo 4.0.1; (d) the camera model of \S3.8 rendered from the true pose.}\label{fig:sim}
+\end{figure}
+
+% =====================================================================================================
+\section{Experiments and results}\label{sec:exp}
+All runs are seeded and reproducible, and every number below is read from a file in \code{results/}. Metrics: position RMSE and maximum
+error, IAE/ISE/ITAE, attitude RMS, rotor effort $\int\|\mathbf f\|^2dt$, time at rotor and tilt limits, maximum deviation and recovery
+time after a disturbance, settling time, path length, clearance and planning time.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Experiments.}\label{tab:exps}
+\begin{tabularx}{\textwidth}{@{}lYp{4.6cm}ll@{}}
+\toprule
+\# & Experiment & Condition & Type & Simulator \\
+\midrule
+E1 & Surveillance mission: take-off, viewpoints, climb, landing & nominal, sensor noise & nominal & NumPy \\
+E2 & Disturbance rejection in hover & 10\,m/s step wind, $1-\cos$ gust, force and torque pulses & challenging & NumPy \\
+E3 & Challenging conditions & large initial position/attitude error; +35\,\% off-centre payload; $1.5\times$ faster reference & challenging & NumPy \\
+E3b & Obstacle field: plan $\to$ trajectory $\to$ flight & A* vs RRT*, min-snap vs min-jerk & comparison & NumPy \\
+E8 & PID vs SMC by disturbance class & 12 scenarios: sustained, transient, payload & comparison & NumPy \\
+E4--E7, H1 & Feed-forward, saturation/allocation, anti-windup, aggressive references, hover validation & various & ablations & NumPy \\
+V1--V6 & IBVS: offsets, 16 start points, disturbances, PID vs SMC, IBVS vs PBVS, full vision mission & image noise, dropout, latency, occlusion, GPS bias & vision & NumPy + camera \\
+M1 & Planned flight around pillars and trees, hover at the goal, return, land & nominal, PID and SMC & nominal & MuJoCo \\
+M2 & Model verification: open-loop thrust sequence and closed-loop mission in both simulators & PID and SMC & verification & both \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Nominal case (E1, M1)}
+Both controllers track the reference to centimetre level in the NumPy model with sensor noise, and to millimetre level in MuJoCo without
+noise, and neither saturates a rotor or the tilt limit (Table~\ref{tab:nom}, Figures~\ref{fig:m1} and~\ref{fig:e1}).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Nominal results.}\label{tab:nom}
+\begin{subtable}[t]{0.48\textwidth}\centering
+\caption*{E1 nominal mission (NumPy)}
+\begin{tabularx}{\textwidth}{@{}Yrr@{}}
+\toprule
+Metric & PID & SMC \\
+\midrule
+Position RMSE (m) & 0.0143 & 0.0157 \\
+Max tracking error (m) & 0.0667 & 0.0653 \\
+IAE (m\,s) & 0.319 & 0.313 \\
+Attitude error RMS ($^\circ$) & 2.15 & 2.35 \\
+Rotor effort $\int\|\mathbf f\|^2dt$ (N$^2$\,s) & 1160 & 1164 \\
+Time at rotor / tilt limit & 0 / 0 & 0 / 0 \\
+Take-off overshoot (\% of 3\,m) & 0.02 & 0.05 \\
+\bottomrule
+\end{tabularx}
+\end{subtable}\hfill
+\begin{subtable}[t]{0.48\textwidth}\centering
+\caption*{M1 planned flight (MuJoCo)}
+\begin{tabularx}{\textwidth}{@{}Yrr@{}}
+\toprule
+Metric & PID & SMC \\
+\midrule
+Position RMSE / max (mm) & 1.7 / 8.2 & 4.1 / 6.8 \\
+Goal-hover RMSE (mm) & 0.5 & 4.3 \\
+Max roll/pitch ($^\circ$) & 16.7 & 17.0 \\
+Min flown clearance (m), req.\ 0.45 & 0.547 & 0.545 \\
+Rotor thrust range (N) & 0.30--3.35 & 0.30--3.35 \\
+Flight time (s) & 36.6 & 36.6 \\
+Landing $xy$ error (mm) & $<1$ & $<1$ \\
+\bottomrule
+\end{tabularx}
+\end{subtable}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}[t]{0.47\textwidth}\centering
+\includegraphics[width=\textwidth]{planned_demo_topview_pid.png}
+\caption{M1 in MuJoCo (PID): A* route and minimum-snap trajectory around pillars and trees to the viewpoint and back.}\label{fig:m1}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth]{exp1_position.png}
+\caption{E1 nominal mission: position against the reference for PID and SMC.}\label{fig:e1}
+\end{minipage}
+\end{figure}
+
+\subsection{Challenging cases (E2, E3, E8, H1)}
+All flights stay finite and inside the actuator limits; E3A briefly saturates the tilt while correcting a 2\,m error (Table~\ref{tab:chal}).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Challenging cases (PID / SMC).}\label{tab:chal}
+\begin{tabularx}{\textwidth}{@{}p{4.3cm}Yrr@{}}
+\toprule
+Scenario & Metric & PID & SMC \\
+\midrule
+E3A large initial error ($\approx2.1$\,m) & settling to 5\,cm (s) $\cdot$ overshoot (\%) $\cdot$ time at tilt limit & $2.08\cdot2.27\cdot9.7\%$ & $2.18\cdot0.17\cdot11.0\%$ \\
+E3B +35\,\% off-centre payload & max deviation (m) $\cdot$ RMSE after (m) $\cdot$ recovery to 10\,cm (s) & $0.171\cdot0.059\cdot24.0$ & $0.291\cdot0.204\cdot$ none \\
+E8 S1 step wind 10\,m/s & max deviation (m) $\cdot$ mean error, last 2\,s (m) & $0.081\cdot0.004$ & $0.094\cdot0.089$ \\
+E8 S3 constant force 1.5\,N & max deviation (m) $\cdot$ mean error, last 2\,s (m) & $0.080\cdot0.004$ & $0.097\cdot0.091$ \\
+E8 T1 gust 12\,m/s & max deviation (m) $\cdot$ recovery to 5\,cm (s) & $0.085\cdot0.00$ & $0.096\cdot0.00$ \\
+E8 T3 force pulse 5.7\,N & max deviation (m) $\cdot$ recovery to 5\,cm (s) & $0.269\cdot2.78$ & $0.326\cdot0.58$ \\
+E8 P3 payload release & max deviation (m) $\cdot$ recovery to 5\,cm (s) & $0.101\cdot1.73$ & $0.110\cdot0.35$ \\
+H1 hover, 1\,N for 0.5\,s & max deviation (cm) $\cdot$ back within 2\,cm (s) & $4.9\cdot0.31$ & $5.8\cdot0.32$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Comparative studies}\label{sec:cmp}
+\textbf{PID vs SMC (E1--E3, E8).} Nominal performance is equal to within 10\,\% (Table~\ref{tab:nom}). The disturbance class decides the
+winner (Table~\ref{tab:chal}, Figure~\ref{fig:e8}). PID's integral term removes the steady error of sustained disturbances (wind,
+constant force, payload: final error 4--22\,mm against 9--21\,cm). SMC has no integrator and settles at the boundary-layer residual,
+which the SMC bound predicts as 0.090\,m for the 10\,m/s wind; the measured value is 0.091\,m. After large pulses SMC recovers about
+$5\times$ faster (5.7\,N pulse: 0.58\,s vs 2.78\,s; payload release: 0.35\,s vs 1.73\,s); after small pulses both recover within 0.3\,s.
+We therefore use PID by default and report SMC as the faster-recovering alternative.
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth]{exp8_pid_vs_smc_classes.png}
+\caption{E8: PID vs SMC by disturbance class.}\label{fig:e8}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\textwidth]{exp3_planned_routes_xy.png}
+\caption{E3b: A* and RRT* routes on the inflated obstacle map.}\label{fig:routes}
+\end{minipage}
+\end{figure}
+
+\textbf{A* vs RRT* and minimum snap vs minimum jerk (E3b).} A* gives the shortest, deterministic path. RRT* plans faster, but its paths
+are 31\,\% longer before shortcutting and 5\,\% longer after it (Table~\ref{tab:plan}, Figure~\ref{fig:routes}). On the same route,
+minimum snap has 36\,\% lower peak jerk, giving smoother thrust and attitude commands, at the cost of a higher peak acceleration and
+tilt; both trajectories are feasible and clear of obstacles (Figure~\ref{fig:traj}).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Planning and trajectory comparison (RRT*: 10 seeds, mean $\pm$ std).}\label{tab:plan}
+\begin{subtable}[t]{0.55\textwidth}\centering
+\begin{tabularx}{\textwidth}{@{}Yrrr@{}}
+\toprule
+Start $\to$ goal & A* & RRT* raw & RRT* + shortcut \\
+\midrule
+Success & 1/1 & 10/10 & 10/10 \\
+Path length (m) & 22.10 & $28.96\pm2.39$ & $23.24\pm0.97$ \\
+Planning time (ms) & 482 & $169\pm30$ & --- \\
+Min clearance (m) & 0.657 & $\ge0.611$ & $\ge0.611$ \\
+\bottomrule
+\end{tabularx}
+\end{subtable}\hfill
+\begin{subtable}[t]{0.42\textwidth}\centering
+\begin{tabularx}{\textwidth}{@{}Yrr@{}}
+\toprule
+A* route & min-snap & min-jerk \\
+\midrule
+Duration (s) & 18.58 & 18.58 \\
+Peak accel.\ (m/s$^2$) & 4.89 & 3.93 \\
+Peak jerk (m/s$^3$) & 14.0 & 21.8 \\
+Max tilt ($^\circ$) & 29.3 & 23.8 \\
+Min clearance (m) & 0.625 & 0.610 \\
+\bottomrule
+\end{tabularx}
+\end{subtable}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering\includegraphics[width=\textwidth]{traj_feasibility.png}
+\caption{E3b: speed, required tilt and required mean rotor thrust along the minimum-snap and minimum-jerk trajectories on the A* route.
+Both stay below the $30^\circ$ tilt limit and far below the thrust limit.}\label{fig:traj}
+\end{figure}
+
+\textbf{IBVS vs position-based baseline (V5, V6).} The same vehicle and PID controller track a target moving at 0.5\,m/s, using either
+the target position plus GPS (position-based, PBVS baseline) or the camera image (IBVS). With a 0.6\,m GPS bias the position-based loop
+settles exactly one bias away from the target, while IBVS is unaffected because its error is measured in the image (Table~\ref{tab:vis},
+Figure~\ref{fig:v5}). The early IBVS peak of about 0.3\,m is the start-up: the target starts moving at 1\,s and the integral term has to
+build up. In the full vision mission (V6, Figure~\ref{fig:v6}), with a moving target, 10\,\% dropout, latency and a 3.5\,s occlusion, the
+target is acquired 0.44\,s after take-off and tracked with 0.117\,m world RMSE. The occlusion triggers COAST $\to$ HOVER $\to$ SEARCH,
+and the vehicle is back within 0.10\,m 3.0\,s after re-acquisition.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Horizontal error to ground truth after 8\,s (V5, \code{results/vision/exp5\_position\_vs\_vision/}).}\label{tab:vis}
+\begin{tabularx}{0.85\textwidth}{@{}Yrr@{}}
+\toprule
+Controller & line, 0.5\,m/s & circle, $r = 2$\,m \\
+\midrule
+Position-based, no bias & 8.4\,mm & 6.3\,mm \\
+Position-based, 0.6\,m GPS bias & 0.613\,m & 0.611\,m \\
+IBVS, 0.6\,m GPS bias & 5.9\,mm & 7.0\,mm \\
+IBVS, bias + image noise + 20\,\% dropped detections + 1-frame latency & 12.7\,mm & 14.8\,mm \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering\includegraphics[width=0.92\textwidth]{v5_errors.png}
+\caption{V5, line target at 0.5\,m/s: errors to ground truth. With the 0.6\,m GPS bias the position-based loop (red) stays about
+0.6\,m from the target; IBVS (blue, and green with noisy images) converges to millimetres.}\label{fig:v5}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering\includegraphics[width=\textwidth]{v6_mission.png}
+\caption{V6 vision mission (moving target, noisy images, PID): altitude, IBVS mode, image-space and world-space errors and rotor
+thrusts. The 3.5\,s occlusion near 14--18\,s triggers COAST, HOVER and SEARCH before the target is re-acquired; the mission ends with a
+position-based landing.}\label{fig:v6}
+\end{figure}
+
+\subsection{MuJoCo verification of the model (M2)}\label{sec:mj}
+The same rotor-thrust sequence (hover with roll, pitch and yaw pulses) is applied open loop to MuJoCo and to the NumPy model, and both
+controllers then fly the same mission in both simulators. This checks the rotor order, lever arms, spin directions, state extraction and
+dynamics independently of the controllers. The two simulators agree to about a millimetre in closed loop (Table~\ref{tab:mj},
+Figure~\ref{fig:mj}), which is why the NumPy model can be used for the large experiment batches.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Model verification against MuJoCo 4.0.1.}\label{tab:mj}
+\begin{tabularx}{0.85\textwidth}{@{}Yrr@{}}
+\toprule
+Metric & PID & SMC \\
+\midrule
+Open loop: max position / attitude difference & \multicolumn{2}{r}{14.6\,mm / $0.28^\circ$ (over a $6.0^\circ$ excursion)} \\
+Closed loop: RMSE in MuJoCo (mm) & 3.2 & 2.8 \\
+Closed loop: RMSE in NumPy model (mm) & 3.7 & 3.3 \\
+Cross-simulator trajectory difference, RMS (mm) & 1.2 & 1.4 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering\includegraphics[width=0.8\textwidth]{closed_loop_check.png}
+\caption{M2: the same closed-loop mission flown in MuJoCo and in the NumPy model.}\label{fig:mj}
+\end{figure}
+
+% =====================================================================================================
+\section{Limitations}
+\begin{itemize}
+\item Simulation only, with no hardware. Sensor noise is added to the true state; there is no state estimator.
+\item Camera images are synthetic (no distortion, blur or clutter) and there is one target. IBVS runs in the NumPy simulator; the MuJoCo
+demos use a scripted gimbal.
+\item The challenging-case experiments run in the NumPy model; MuJoCo is used for the nominal planned flight and for verification.
+\item Stability is argued per loop (computed-torque error dynamics; SMC Lyapunov bound under stated assumptions); no proof is claimed for
+the full saturated cascade.
+\item The PBVS baseline is given the target position (an idealised PBVS); landing is position-based; Euler angles restrict the attitude
+range (tilt $\le30^\circ$).
+\item SMC has no integral action, so sustained disturbances leave a residual error, which is measured and predicted (\S\ref{sec:cmp}).
+\end{itemize}
+
+\section{Conclusions}
+We modelled a 6-DOF underactuated quadcopter, from frames and forward and velocity kinematics through an underactuated
+inverse-kinematics (flatness) solution, Newton--Euler dynamics and constrained allocation. We planned collision-free paths with A* and
+RRT*, generated feasible minimum-snap and minimum-jerk trajectories, and executed them with a cascaded PID/computed-torque controller and
+a sliding-mode controller implemented in NumPy. In MuJoCo the planned flight is tracked to 1.7\,mm RMSE (PID) with 0.55\,m obstacle
+clearance.
+
+The comparisons show that:
+\begin{itemize}
+\item A* gives the shortest paths, while RRT* plans faster;
+\item minimum snap gives lower peak jerk, while minimum jerk needs less tilt;
+\item PID is the better default under sustained disturbances and payloads, while SMC recovers faster from large pulses;
+\item image-based visual servoing removes the effect of a GPS bias that a position-based loop cannot see.
+\end{itemize}
+Future work: IBVS inside MuJoCo, a state estimator, and hardware tests.
+
+\section{Individual contributions}
+\begin{table}[!htbp]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Member & Contribution \\
+\midrule
+Shreedhanvi & 12-state dynamics, RK4, velocity kinematics (Jacobians), differential-flatness solver, MuJoCo MJCF model, MuJoCo bridge and cross-engine verification \\
+Rishika & 3-D A* and RRT*, minimum-snap/jerk trajectories, planning benchmarks, camera ground geolocation \\
+Maanya Sri & Cascaded PID and SMC, constrained allocation, tuning, experiments, metrics, vision (IBVS) extension \\
+Charitha Sri & Mathematical model formulation, forward kinematics and camera projection \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Source code, execution and live demonstration}
+Requirements: Python 3.13 with \code{numpy}, \code{matplotlib}, \code{mujoco}, \code{opencv-python} and \code{flask}
+(see \code{requirements.txt}; SciPy is listed there but not used by the core algorithms). Full instructions are in
+\code{README.md}.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}p{4.2cm}Y@{}}
+\toprule
+Step & Command (from the project folder) \\
+\midrule
+Set up & \code{python -m venv .venv}\newline \code{.venv\textbackslash Scripts\textbackslash Activate.ps1}\newline \code{pip install -r requirements.txt} \\
+Tests (227) & \code{python -m pytest -q tests} \\
+Live demo: planned flight & \code{python run\_planned\_demo.py} (options \code{-{}-controller smc}, \code{-{}-camera overview}, \code{-{}-headless}) \\
+Live demo: IBVS vs PBVS & \code{python ui/app.py}, then open \url{http://127.0.0.1:8000} \\
+Other demos & \code{python run\_demo.py}; \code{python run\_manual\_control.py} \\
+All experiments & \code{python run\_all\_experiments.py}; \code{python run\_all\_vision\_experiments.py};
+\code{python experiments/run\_mujoco\_verification.py} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent Layout: \code{hoverwise/} (kinematics, dynamics, allocation, control, planning, simulation, vision, mujoco\_env),
+\code{experiments/}, \code{models/quadcopter.xml}, \code{results/} (metrics as JSON/Markdown and figures), \code{tests/}, \code{ui/},
+\code{docs/} (full derivations in \code{HOVERWISE\_MATHEMATICAL\_MODEL.pdf}, detailed notes) and \code{presentation/}.
+
+\begin{thebibliography}{9}\small
+\bibitem{spong} M.\,W. Spong, S. Hutchinson, M. Vidyasagar, \emph{Robot Modeling and Control}, Wiley.
+\bibitem{mellinger} D. Mellinger, V. Kumar, ``Minimum snap trajectory generation and control for quadrotors,'' ICRA, 2011.
+\bibitem{karaman} S. Karaman, E. Frazzoli, ``Sampling-based algorithms for optimal motion planning,'' IJRR, 2011.
+\bibitem{chaumette} F. Chaumette, S. Hutchinson, ``Visual servo control, Part I: Basic approaches,'' IEEE RAM, 2006.
+\bibitem{slotine} J.-J.\,E. Slotine, W. Li, \emph{Applied Nonlinear Control}, Prentice Hall, 1991.
+\end{thebibliography}
+
+\end{document}

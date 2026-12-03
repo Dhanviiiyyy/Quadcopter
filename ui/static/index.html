@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hoverwise IBVS vs PBVS</title>
+<style>
+:root{--bg:#0b1220;--panel:#111a2e;--line:#22304d;--ink:#f1f5f9;--ink2:#94a3b8;--ibvs:#22d3ee;--pbvs:#f97316;--ok:#4ade80;--warn:#facc15;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{padding:14px 24px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+header h1{margin:0;font-size:20px;letter-spacing:.02em}
+header p{margin:0;color:var(--ink2)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:20px 24px;max-width:1400px;margin:auto}
+@media(max-width:980px){main{grid-template-columns:1fr}}
+.feed{background:#000;border:1px solid var(--line);border-radius:8px;overflow:hidden;position:relative;aspect-ratio:4/3}
+.feed img{width:100%;height:100%;display:block;object-fit:contain}
+.feed img:not([src]){visibility:hidden}
+.feed .idle{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink2);text-align:center;padding:24px}
+.legend{color:var(--ink2);font-size:13px;margin-top:8px}
+.legend b{color:var(--ink);font-weight:600}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+.panel h2{margin:0 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mode{border:2px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:12px 8px;cursor:pointer;font:inherit;text-align:center}
+.mode b{display:block;font-size:20px;letter-spacing:.06em}
+.mode span{font-size:12px;color:var(--ink2)}
+.mode.on[data-m=ibvs]{border-color:var(--ibvs);background:rgba(34,211,238,.12)}
+.mode.on[data-m=pbvs]{border-color:var(--pbvs);background:rgba(249,115,22,.12)}
+.desc{font-size:13px;color:var(--ink2);margin:10px 0 0;min-height:56px}
+.sw{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px;cursor:pointer}
+.sw input{width:18px;height:18px;accent-color:var(--ibvs)}
+.btns{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:12px}
+.btns button{padding:12px;border-radius:8px;border:0;font:600 15px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+#start{background:var(--ibvs);color:#04202a}#start:disabled{opacity:.5;cursor:wait}
+#reset{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.st{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.st dt{color:var(--ink2)}.st dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.pill{display:inline-block;padding:1px 10px;border-radius:999px;font-size:13px;font-weight:700;color:#0b1220;background:var(--ink2)}
+canvas{width:100%;height:150px;display:block}
+.cmp{font-size:13px;color:var(--ink2);margin-top:6px}
+.cmp b{font-variant-numeric:tabular-nums}
+a{color:var(--ink2)}
+</style></head><body>
+<header><h1>Hoverwise &mdash; IBVS vs PBVS</h1>
+<p>Same quadcopter, same PID controller, same target moving at 0.5 m/s. Only the source of the tracking error differs.</p></header>
+<main>
+<section>
+  <div class="feed"><img id="cam" alt="Onboard camera"><div class="idle" id="idle">Choose a mode and press START DEMO.<br>The run is computed by the simulator, then played back in real time.</div></div>
+  <div class="legend"><b style="color:#facc15">Yellow circle</b>: OpenCV HSV detection of the red target, dot = centroid &nbsp;·&nbsp; <b style="color:#4ade80">Green cross</b>: desired image point &nbsp;·&nbsp; <b>White arrow</b>: image error</div>
+</section>
+<aside>
+  <div class="panel"><h2>Mode</h2>
+    <div class="modes">
+      <button class="mode on" data-m="ibvs"><b>IBVS</b><span>image-based</span></button>
+      <button class="mode" data-m="pbvs"><b>PBVS</b><span>position-based</span></button>
+    </div>
+    <p class="desc" id="desc"></p>
+    <label class="sw"><input type="checkbox" id="bias" checked> 0.6 m GPS bias on the vehicle's position</label>
+    <label class="sw"><input type="checkbox" id="occ"> Hide the target for 3 s (10&ndash;13 s)</label>
+    <div class="btns"><button id="start">START DEMO</button><button id="reset">RESET</button></div>
+  </div>
+  <div class="panel"><h2>Status</h2>
+    <dl class="st">
+      <dt>Mode</dt><dd id="sMode">IBVS</dd>
+      <dt>Target</dt><dd><span class="pill" id="sTgt">&mdash;</span></dd>
+      <dt id="sErrL">Image error</dt><dd id="sErr">&mdash;</dd>
+      <dt>Position error (true)</dt><dd id="sTrue">&mdash;</dd>
+      <dt>Simulation</dt><dd id="sSim">IDLE</dd>
+    </dl>
+  </div>
+  <div class="panel"><h2>Position error to target (ground truth)</h2>
+    <canvas id="plot" width="660" height="300"></canvas>
+    <div class="cmp" id="cmp">Run both modes to compare.</div>
+  </div>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const DESC={
+ ibvs:"Camera → OpenCV detection → image features → PI-IBVS → velocity set-points → PID. The target position is never given to the vehicle; the error is measured in the image, so a GPS bias does not move the target off-centre.",
+ pbvs:"Position-based baseline: the PID controller is given the target's position and flies to a point 2.5 m above it using its own GPS position. The camera is only recorded. A GPS bias shifts where the vehicle thinks it is."};
+const COL={ibvs:'#22d3ee',pbvs:'#f97316'};
+const PILL={TRACKING:'#4ade80',SEARCHING:'#facc15',LOST:'#f87171','IN VIEW':'#4ade80','OUT OF VIEW':'#f87171'};
+let mode='ibvs', runs={}, cur=null, k=0, timer=null, t0=0, tStart=0, playing=false, imgs={};
+const scen=()=>({bias:$('bias').checked, occ:$('occ').checked});
+const keyOf=(m,s)=>`${m}-${s.bias?'bias':'nobias'}-${s.occ?'occ':'clear'}`;
+
+function setMode(m){
+  mode=m; document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('on',b.dataset.m==m));
+  $('desc').textContent=DESC[m]; $('sMode').textContent=m.toUpperCase();
+  $('sErrL').textContent=m=='ibvs'?'Image error':'Image error (not used)';
+  $('start').style.background=COL[m];
+  if(playing){const t=cur.frames[k].t; start(t);}           // switch live, continue at the same time
+  else{ const r=runs[keyOf(m,scen())]; if(r){cur=r;show(Math.min(k,r.frames.length-1));} else if(cur){blank();} }
+}
+document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+['bias','occ'].forEach(id=>$(id).onchange=()=>{k=0;blank();});
+
+async function load(m,s){
+  const key=keyOf(m,s); if(runs[key]) return runs[key];
+  const r=await fetch(`/api/demo?mode=${m}&bias=${s.bias?1:0}&occlusion=${s.occ?1:0}`).then(x=>x.json());
+  if(r.error) throw new Error(r.error);
+  runs[key]=r; imgs[key]=r.frames.map((f,i)=>{const im=new Image(); im.src=`/api/demo/${r.key}/frame/${i}?b=${r.boot}`; return im;});
+  return r;
+}
+async function start(fromT=0){
+  stop(); $('start').disabled=true; $('sSim').textContent='SIMULATING…';
+  try{ cur=await load(mode,scen()); }catch(e){ $('sSim').textContent='ERROR'; $('start').disabled=false; alert(e); return; }
+  $('start').disabled=false; $('idle').style.display='none';
+  k=Math.max(0,cur.frames.findIndex(f=>f.t>=fromT-1e-6)); tStart=cur.frames[k].t; t0=performance.now(); playing=true;
+  $('sSim').textContent='RUNNING'; tick(); draw();
+}
+function tick(){
+  if(!playing) return;
+  const t=tStart+(performance.now()-t0)/1000;
+  while(k<cur.frames.length-1 && cur.frames[k+1].t<=t) k++;
+  show(k);
+  if(k>=cur.frames.length-1){playing=false;$('sSim').textContent='FINISHED  t = '+cur.frames[k].t.toFixed(1)+' s';draw();return;}
+  timer=requestAnimationFrame(tick);
+}
+function stop(){playing=false; if(timer) cancelAnimationFrame(timer);}
+function show(i){
+  const f=cur.frames[i]; const key=cur.key;
+  $('cam').src=imgs[key]&&imgs[key][i]&&imgs[key][i].complete?imgs[key][i].src:`/api/demo/${key}/frame/${i}?b=${cur.boot}`;
+  const p=$('sTgt'); p.textContent=f.status; p.style.background=PILL[f.status]||'#94a3b8';
+  $('sErr').textContent= f.e_px==null?'— (no detection)':f.e_px.toFixed(1)+' px';
+  $('sTrue').textContent=fmtM(f.err_true);
+  if(playing) $('sSim').textContent='RUNNING  t = '+f.t.toFixed(1)+' s';
+  draw(f.t);
+}
+const fmtM=v=>v<0.1?(v*1000).toFixed(0)+' mm':v.toFixed(2)+' m';
+$('start').onclick=()=>start(0);
+function blank(){stop();$('cam').removeAttribute('src');$('idle').style.display='flex';
+  $('sTgt').textContent='—';$('sTgt').style.background='#94a3b8';$('sErr').textContent='—';$('sTrue').textContent='—';$('sSim').textContent='IDLE';draw();}
+$('reset').onclick=()=>{k=0;cur=null;blank();};
+
+function draw(tNow){
+  const c=$('plot'),g=c.getContext('2d'),W=c.width,H=c.height,L=56,R=12,T=12,B=40; g.clearRect(0,0,W,H);
+  const s=scen(); const rs=['ibvs','pbvs'].map(m=>[m,runs[keyOf(m,s)]]).filter(x=>x[1]);
+  const ymax=Math.max(0.1,...rs.map(([m,r])=>Math.max(...r.series.err_true)))*1.1, tmax=20;
+  const X=t=>L+(W-L-R)*t/tmax, Y=v=>H-B-(H-B-T)*v/ymax;
+  g.strokeStyle='#22304d';g.fillStyle='#94a3b8';g.font='20px Segoe UI';g.lineWidth=1;
+  for(let i=0;i<=4;i++){const v=ymax*i/4;g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-R,Y(v));g.stroke();g.fillText(v.toFixed(v<1?2:1),4,Y(v)+6);}
+  for(let t=0;t<=20;t+=5){g.fillText(t+' s',X(t)-12,H-10);}
+  g.fillText('m',4,T+10);
+  rs.forEach(([m,r])=>{g.strokeStyle=COL[m];g.lineWidth=m==mode?3:1.5;g.beginPath();
+    r.series.t.forEach((t,i)=>{const y=Y(r.series.err_true[i]);i?g.lineTo(X(t),y):g.moveTo(X(t),y);});g.stroke();});
+  if(tNow!=null&&cur){g.strokeStyle='#f1f5f9';g.setLineDash([4,4]);g.beginPath();g.moveTo(X(tNow),T);g.lineTo(X(tNow),H-B);g.stroke();g.setLineDash([]);}
+  const txt=rs.map(([m,r])=>`<b style="color:${COL[m]}">${m.toUpperCase()}</b> RMS error (t ≥ ${r.summary.eval_from_s} s): <b>${fmtM(r.summary.horiz_rmse_eval)}</b>`).join('<br>');
+  $('cmp').innerHTML=(txt||'Run both modes to compare.')+(rs.length?`<br><span>Scenario: ${s.bias?'0.6 m GPS bias':'no GPS bias'}${s.occ?', target hidden 10–13 s':''}. Values computed from the simulation runs shown.</span>`:'');
+}
+setMode('ibvs'); draw();
+</script>
+</body></html>

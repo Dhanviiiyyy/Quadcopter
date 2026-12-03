@@ -1,7 +1,5 @@
 """
-Experiment 3: Challenging operating conditions  -  Cascaded PID vs Sliding Mode
-==============================================================================
-Course: Advanced Robotics | Group 1 | Feedback control: Maanya Sri
+Experiment 3: challenging operating conditions, Cascaded PID vs Sliding Mode.
 
 3A  Large initial error: start 2.1 m away from the hover point, tilted 25/-20 deg,
     yaw 60 deg off, spinning at (1.5,-1.5,1) rad/s.  Far outside the small-angle
@@ -9,9 +7,12 @@ Course: Advanced Robotics | Group 1 | Feedback control: Maanya Sri
 3B  Unmodelled payload: at t = 12 s (straight leg) a 0.37 kg payload (+35 % mass)
     is attached 6 cm off-centre. The controllers keep the nominal mass and the old
     allocation matrix, so they see a weight error AND a constant moment
-    tau = -Delta c x (T e3)  (PDF Eq. 8.4-8.5).
+    tau = -Delta c x (T e3).
 3C  Fast mission: the Experiment-1 mission flown 1.5x faster -> peak reference
     accelerations ~8 m/s^2, i.e. beyond what the 30 deg tilt limit allows (5.7 m/s^2).
+
+Outputs: results/figures/exp3A_*, exp3B_*, exp3C_*; results/metrics/exp3_challenging.{json,md}
+Run:     python experiments/run_experiment3_challenging.py
 """
 import os
 import sys
@@ -20,12 +21,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import run_both, save_json, comparison_table, print_table, err_norm, FIG_DIR, MET_DIR
 import numpy as np
 
-import disturbances as D
-import metrics as M
-from allocation import RotorAllocator
-from control_plots import standard_figures
-from dynamics import QuadcopterParams
-from missions import Mission, surveillance_mission
+from hoverwise.simulation import disturbances as D
+from hoverwise.simulation import metrics as M
+from hoverwise.allocation import RotorAllocator
+from hoverwise.plots.control_plots import standard_figures
+from hoverwise.dynamics import QuadcopterParams
+from hoverwise.planning.references import Mission, surveillance_mission
 
 
 def run_experiment_3():
@@ -107,7 +108,7 @@ def run_experiment_3():
     out["3C_fast"] = res
 
     save_json(dict(description="Experiment 3 challenging conditions", metrics=out), "exp3_challenging.json")
-    with open(os.path.join(MET_DIR, "exp3_challenging.md"), "w") as f:
+    with open(os.path.join(MET_DIR, "exp3_challenging.md"), "w", encoding="utf-8") as f:
         f.write("# Experiment 3 - challenging conditions (custom NumPy simulator)\n" + md_all)
     print("Figures: results/figures/exp3A_*, exp3B_*, exp3C_*   Metrics: results/metrics/exp3_challenging.{json,md}")
     return out

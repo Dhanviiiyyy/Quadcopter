@@ -7,14 +7,13 @@ import numpy as np
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, ROOT)
 pytest.importorskip("mujoco")
 
 
 @pytest.fixture(scope="module")
 def flight():
-    import demo_flight as D
+    from hoverwise.mujoco_env import demo_flight as D
     from run_demo import make_sim_and_controller
     sim, ctrl = make_sim_and_controller("pid")
     log = D.run_flight(sim, ctrl)
@@ -73,7 +72,7 @@ def test_gimbal_pan_tilt_operate_and_lock_on_target(flight):
 
 
 def test_smc_also_flies_the_demo():
-    import demo_flight as D
+    from hoverwise.mujoco_env import demo_flight as D
     from run_demo import make_sim_and_controller
     sim, ctrl = make_sim_and_controller("smc")
     s = D.summarize(D.run_flight(sim, ctrl))

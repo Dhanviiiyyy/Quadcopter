@@ -1,6 +1,6 @@
 """
-Tests for the feedback-control module (controllers.py, allocation.py, missions.py,
-metrics.py) and its interfaces with the dynamics / MuJoCo bridge.
+Tests for the feedback controllers, rotor allocation, reference missions and metrics,
+and their interfaces with the dynamics and the MuJoCo bridge.
 Run:  python -m pytest -q tests
 """
 import os
@@ -9,18 +9,16 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from allocation import RotorAllocator
-from controllers import (CascadedPIDController, SlidingModeController, attitude_jacobian_w_dot,
-                         wrap_angle, BaseController)
-from dynamics import QuadcopterDynamics, QuadcopterParams
-from kinematics import (attitude_jacobian_w, attitude_jacobian_w_inv, euler_to_rot_matrix,
-                        get_rotor_positions_body)
-from metrics import settling_time, vector_overshoot
-from missions import Mission
-from simulation import simulate_mission
-from trajectory import MinimumSnapTrajectory, TrajectoryState
+from hoverwise.allocation import RotorAllocator
+from hoverwise.control.controllers import CascadedPIDController, SlidingModeController, attitude_jacobian_w_dot, wrap_angle, BaseController
+from hoverwise.dynamics import QuadcopterDynamics, QuadcopterParams
+from hoverwise.kinematics import attitude_jacobian_w, attitude_jacobian_w_inv, euler_to_rot_matrix, get_rotor_positions_body
+from hoverwise.simulation.metrics import settling_time, vector_overshoot
+from hoverwise.planning.references import Mission
+from hoverwise.simulation.runner import simulate_mission
+from hoverwise.planning.trajectory import MinimumSnapTrajectory, TrajectoryState
 
 P = QuadcopterParams()
 CTRLS = [CascadedPIDController, SlidingModeController]
@@ -71,13 +69,13 @@ def test_jacobians_and_w_dot():
         assert np.allclose(num, attitude_jacobian_w_dot(phi, th, pd, tdot), atol=1e-4)
 
 
-def test_tilt_from_force_matches_pdf_eq_9_6_and_rates():
+def test_tilt_from_force_and_rates():
     rng = np.random.default_rng(1)
     for _ in range(20):
         f = np.array([*rng.uniform(-3, 3, 2), rng.uniform(7, 13)])
         psi = rng.uniform(-np.pi, np.pi)
         phi, th, fp = BaseController._tilt_from_force(f, psi)
-        # PDF Eq. 9.6 construction
+        # R_d built from z_B = f / ||f|| and the desired yaw (differential flatness)
         zB = f / np.linalg.norm(f)
         yc = np.array([-np.sin(psi), np.cos(psi), 0.0])
         xB = np.cross(yc, zB); xB /= np.linalg.norm(xB)
@@ -93,7 +91,7 @@ def test_tilt_from_force_matches_pdf_eq_9_6_and_rates():
 
 @pytest.mark.parametrize("C", CTRLS)
 def test_roll_pitch_signs(C):
-    """+x acceleration needs +pitch (PDF Eq. 6.2: x_dd = g theta); +y needs -roll;
+    """+x acceleration needs +pitch (small-angle model: x_dd = g theta); +y needs -roll;
     a positive pitch/roll error must produce a positive pitch/roll moment."""
     c = C(P)
     _, d = c.compute_control(0, DT, state(), [1, 0, 2], np.zeros(3), np.zeros(3), 0.0)
@@ -259,7 +257,7 @@ def test_no_sustained_oscillation_in_hover(C):
 
 # ----------------------------------------------------------------------------- MuJoCo bridge
 def test_mujoco_bridge_conventions_without_mujoco():
-    from mujoco_sim import euler_to_quat, quat_to_rot_matrix, state_from_qpos_qvel
+    from hoverwise.mujoco_env.mujoco_sim import euler_to_quat, quat_to_rot_matrix, state_from_qpos_qvel
     rng = np.random.default_rng(5)
     for _ in range(20):
         eta = rng.uniform(-0.7, 0.7, 3) * [1, 1, 4]
@@ -272,8 +270,8 @@ def test_mujoco_bridge_conventions_without_mujoco():
 
 
 def test_mjcf_actuators_match_model_and_standin_hover():
-    import mujoco_standin
-    from mujoco_sim import MuJoCoQuadcopterSim
+    from hoverwise.mujoco_env import mujoco_standin
+    from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
     sim = MuJoCoQuadcopterSim(engine=mujoco_standin, params=P)
     assert sim.allocation_consistent
     sim.reset(np.array([0, 0, 2.0]), np.zeros(3))
@@ -287,15 +285,15 @@ def test_mjcf_actuators_match_model_and_standin_hover():
 
 def test_real_mujoco_if_available():
     mujoco = pytest.importorskip("mujoco")
-    from mujoco_sim import MuJoCoQuadcopterSim
+    from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
     sim = MuJoCoQuadcopterSim(engine=mujoco, params=P)
     assert sim.allocation_consistent
 
 
 def test_default_gains_are_the_tuned_gains():
-    """controllers.py defaults must equal results/tuning/final_gains.json (run_tuning.py output)."""
+    """Controller default gains must equal results/tuning/final_gains.json (experiments/run_tuning.py output)."""
     import json
-    from controllers import CascadedPIDGains, SlidingModeGains
+    from hoverwise.control.controllers import CascadedPIDGains, SlidingModeGains
     path = os.path.join(os.path.dirname(__file__), "..", "results", "tuning", "final_gains.json")
     if not os.path.exists(path):
         pytest.skip("run experiments/run_tuning.py first")

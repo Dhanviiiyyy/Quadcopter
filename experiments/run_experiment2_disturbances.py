@@ -1,18 +1,20 @@
 """
-Experiment 2: Disturbance rejection  -  Cascaded PID vs Sliding Mode
-===================================================================
-Course: Advanced Robotics | Group 1 | Feedback control: Maanya Sri
+Experiment 2: disturbance rejection, Cascaded PID vs Sliding Mode.
 
-Reference: start in hover at (0,0,3) m, hover, 8 m cruise leg, hover (missions.hover_cruise_mission).
-Disturbances (PDF Section 8), each hitting at t0 = 6 s while hovering:
+Reference: start in hover at (0,0,3) m, hover, 8 m cruise leg, hover
+(hoverwise/planning/references.py, hover_cruise_mission).
+Disturbances (wind, F_d and tau_d of the rigid-body model), each hitting at t0 = 6 s while hovering:
   A  step wind      v_w = (8, 6, 0) m/s (10 m/s) from t0 on, persists through the cruise
                     -> drag 1.5 N ~ 1.4 m/s^2  (inside the SMC bound K_p = 2 m/s^2)
-  B  1-cos gust     V_g = (0, 12, 0) m/s over T_g = 2 s  (PDF Eq. 8.3), peak drag 1.8 N
+  B  1-cos gust     V_g = (0, 12, 0) m/s over T_g = 2 s, peak drag 1.8 N
   C  force pulse    F_d = (4, 0, -4) N for 1.5 s  (impact / tether snag): 5.4 m/s^2,
                     deliberately LARGER than the SMC switching gain (beyond its robustness bound)
   D  torque pulse   tau_d = (0.10, -0.08, 0.03) N m for 0.5 s (asymmetric gust on the frame):
                     12 rad/s^2 roll, inside the attitude bound K_att = 15 rad/s^2
 Both controllers see identical disturbances, initial state, dt, parameters and noise.
+
+Outputs: results/figures/exp2*.png, results/metrics/exp2_disturbances.{json,md}
+Run:     python experiments/run_experiment2_disturbances.py
 """
 import os
 import sys
@@ -21,12 +23,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import run_both, save_json, comparison_table, print_table, err_norm, FIG_DIR, MET_DIR
 import numpy as np
 
-import disturbances as D
-import metrics as M
-from allocation import RotorAllocator
-from control_plots import standard_figures, plot_bars, _c, _save
-from dynamics import QuadcopterParams
-from missions import hover_cruise_mission
+from hoverwise.simulation import disturbances as D
+from hoverwise.simulation import metrics as M
+from hoverwise.allocation import RotorAllocator
+from hoverwise.plots.control_plots import standard_figures, plot_bars, _c, _save
+from hoverwise.dynamics import QuadcopterParams
+from hoverwise.planning.references import hover_cruise_mission
 import matplotlib.pyplot as plt
 
 T0 = 6.0
@@ -93,7 +95,7 @@ def run_experiment_2():
 
     save_json(dict(description="Experiment 2 disturbance rejection", t0=T0, recovery_tol=TOL,
                    metrics=all_res), "exp2_disturbances.json")
-    with open(os.path.join(MET_DIR, "exp2_disturbances.md"), "w") as f:
+    with open(os.path.join(MET_DIR, "exp2_disturbances.md"), "w", encoding="utf-8") as f:
         f.write("# Experiment 2 - disturbance rejection (custom NumPy simulator)\n" + md_all)
     print("Figures: results/figures/exp2*.png   Metrics: results/metrics/exp2_disturbances.{json,md}")
     return all_runs, all_res

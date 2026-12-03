@@ -1,11 +1,9 @@
 """
-MuJoCo Physics Verification of the Feedback Controllers
-=======================================================
-Course: Advanced Robotics | Group 1 | Feedback control: Maanya Sri
+MuJoCo physics verification of the feedback controllers.
 
 Part A - open-loop model check: the SAME rotor-thrust sequence (hover + roll,
          pitch and yaw differential pulses) is applied to MuJoCo and to the NumPy
-         model (dynamics.py with ground effect, rotor gyro and motor lag switched
+         model (hoverwise/dynamics.py with ground effect, rotor gyro and motor lag switched
          off, because MuJoCo does not model them).  Matching responses verify state
          extraction, quaternion -> Euler conversion, rotor order, lever arms and
          spin directions independently of any controller.
@@ -13,7 +11,7 @@ Part B - closed loop: Cascaded PID and SMC fly the same 3-D mission inside MuJoC
          and inside the NumPy simulator (matched physics: drag applied in MuJoCo via
          xfrc_applied, motor lag emulated in the bridge).
 
-Usage
+Run:
   python experiments/run_mujoco_verification.py                  # real MuJoCo (pip install mujoco)
   python experiments/run_mujoco_verification.py --engine standin # test double, NOT MuJoCo
 Results are written to results/mujoco/ (real engine) or results/mujoco_standin/
@@ -28,17 +26,17 @@ from common import ROOT, save_json
 import numpy as np
 import matplotlib.pyplot as plt
 
-from controllers import CascadedPIDController, SlidingModeController
-from control_plots import _c, _save, REF, INK2
-from dynamics import QuadcopterDynamics, QuadcopterParams
-from missions import Mission
-from mujoco_sim import MuJoCoQuadcopterSim
-from metrics import wrap
+from hoverwise.control.controllers import CascadedPIDController, SlidingModeController
+from hoverwise.plots.control_plots import _c, _save, REF, INK2
+from hoverwise.dynamics import QuadcopterDynamics, QuadcopterParams
+from hoverwise.planning.references import Mission
+from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
+from hoverwise.simulation.metrics import wrap
 
 
 def load_engine(kind):
     if kind == "standin":
-        import mujoco_standin
+        from hoverwise.mujoco_env import mujoco_standin
         return mujoco_standin, "STAND-IN rigid-body engine (NOT MuJoCo)"
     import mujoco
     return mujoco, f"MuJoCo {mujoco.__version__}"
@@ -104,7 +102,7 @@ def closed_loop(sim, C, params, ref):
 
 
 def numpy_closed_loop(C, params, ref, dt, allocator):
-    from simulation import simulate_mission
+    from hoverwise.simulation.runner import simulate_mission
     return simulate_mission(ref, C(params, allocator=allocator), QuadcopterDynamics(params), dt=dt)
 
 

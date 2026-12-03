@@ -1,6 +1,6 @@
 """Propeller spin tests (gravity off, free body): the four spin hinges follow their velocity
-targets, stably, with alternating directions.  Runs under pytest; `python tests/test_rotor_spin.py`
-prints the table of the original script."""
+targets, stably, with alternating directions.  `python tests/test_rotor_spin.py` prints the
+measured rotor speeds and angles."""
 import os
 import sys
 
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, ROOT)
 mujoco = pytest.importorskip("mujoco")
 
 XML = os.path.join(ROOT, "models", "quadcopter.xml")
@@ -58,8 +58,8 @@ def test_spin_response_time_constant_and_stability_margin():
 
 
 def test_spin_ctrl_limits_cover_visual_speed_range():
-    from dynamics import QuadcopterParams
-    from mujoco_sim import VISUAL_SPIN_SCALE
+    from hoverwise.dynamics import QuadcopterParams
+    from hoverwise.mujoco_env.mujoco_sim import VISUAL_SPIN_SCALE
     P = QuadcopterParams()
     model = mujoco.MjModel.from_xml_path(XML)
     a = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, "rotor1_spin_motor")

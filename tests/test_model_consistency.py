@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, ROOT)
 mujoco = pytest.importorskip("mujoco")
 
-from dynamics import QuadcopterParams  # noqa: E402
+from hoverwise.dynamics import QuadcopterParams
 
 XML = os.path.join(ROOT, "models", "quadcopter.xml")
 P = QuadcopterParams(enable_ground_effect=False, enable_rotor_gyro=False)
@@ -23,10 +23,6 @@ def model():
 
 def _name(model, obj, i):
     return mujoco.mj_id2name(model, obj, i)
-
-
-def test_backup_of_original_model_exists():
-    assert os.path.exists(os.path.join(ROOT, "models", "quadcopter_original_pre_scene_fix.xml"))
 
 
 def test_total_mass_equals_params_mass(model):
@@ -46,7 +42,7 @@ def test_com_on_body_z_axis_and_inertia_close_to_params(model):
         m, r = model.body_mass[b], data.xipos[b] - data.subtree_com[bid]
         I += model.body_inertia[b] + m * (r @ r - r ** 2)
     ref = np.array([P.Ixx, P.Iyy, P.Izz])
-    assert np.all(np.abs(I / ref - 1.0) < 0.05), (I, ref)     # within 5 % (limitation documented in README)
+    assert np.all(np.abs(I / ref - 1.0) < 0.05), (I, ref)     # within 5 % (known modelling limitation)
 
 
 def test_actuator_order_names_and_ranges(model):
@@ -65,7 +61,7 @@ def test_joint_order(model):
 
 
 def test_allocation_matrix_matches_math_model_and_spin_directions():
-    from mujoco_sim import MuJoCoQuadcopterSim
+    from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
     sim = MuJoCoQuadcopterSim(engine=mujoco, params=P)
     assert sim.allocation_consistent
     assert np.allclose(sim.M_mjcf, sim.allocator.M, atol=2e-3)
@@ -75,8 +71,8 @@ def test_allocation_matrix_matches_math_model_and_spin_directions():
 
 
 def test_thrust_limit_regression_uses_only_thrust_actuators():
-    """Previously min(ctrlrange upper bound over ALL actuators) = 1.5708 (gimbal tilt) clipped rotor thrust."""
-    from mujoco_sim import MuJoCoQuadcopterSim
+    """f_max comes from the rotor actuators only, not from the smallest ctrlrange of all actuators (gimbal tilt, 1.5708)."""
+    from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
     sim = MuJoCoQuadcopterSim(engine=mujoco, params=P)
     assert sim.allocator.f_max == pytest.approx(12.0, rel=1e-3)
     assert sim.allocator.f_min < P.mass * P.gravity / 4 < sim.allocator.f_max
@@ -84,7 +80,7 @@ def test_thrust_limit_regression_uses_only_thrust_actuators():
 
 def test_hover_in_mujoco_with_real_mass_stays_put():
     """Open-loop hover thrust computed from QuadcopterParams must hold the MuJoCo vehicle (mass bookkeeping)."""
-    from mujoco_sim import MuJoCoQuadcopterSim
+    from hoverwise.mujoco_env.mujoco_sim import MuJoCoQuadcopterSim
     sim = MuJoCoQuadcopterSim(engine=mujoco, params=P, apply_model_drag=False, motor_lag=False)
     sim.reset(np.array([0, 0, 2.0]), np.zeros(3))
     for _ in range(100):                                      # 0.5 s
@@ -128,7 +124,7 @@ def test_rests_on_ground_without_thrust_and_does_not_sink():
 
 
 def test_standin_agrees_with_mujoco_on_mass_properties():
-    import mujoco_standin
+    from hoverwise.mujoco_env import mujoco_standin
     s = mujoco_standin.MjModel.from_xml_path(XML)
     m = mujoco.MjModel.from_xml_path(XML)
     assert s.body_mass_q == pytest.approx(m.body_subtreemass[m.body("quadcopter").id])

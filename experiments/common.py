@@ -1,29 +1,32 @@
 """
-Shared helpers for the feedback-control experiments (Part 3 - Maanya Sri).
+Shared helpers for the feedback-control experiments.
 
-Guarantees the fairness conditions of the comparison: both controllers are run
-with the SAME reference, initial state, time step, physical parameters,
-disturbance functions and seeded sensor-noise sequence.
+Both controllers are always run with the same reference, initial state, time step,
+physical parameters, disturbance functions and seeded sensor-noise sequence.
 """
 import json
 import os
 import sys
 
+# result tables contain non-ASCII symbols (², ≤); keep printing them when output is redirected on Windows
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, ROOT)
 
 import numpy as np
 
-from controllers import CascadedPIDController, SlidingModeController
-from dynamics import QuadcopterDynamics, QuadcopterParams
-from simulation import simulate_mission
-import metrics as M
+from hoverwise.control.controllers import CascadedPIDController, SlidingModeController
+from hoverwise.dynamics import QuadcopterDynamics, QuadcopterParams
+from hoverwise.simulation.runner import simulate_mission
+from hoverwise.simulation import metrics as M
 
 FIG_DIR = os.path.join(ROOT, "results", "figures")
 MET_DIR = os.path.join(ROOT, "results", "metrics")
 DT = 0.01
 NOISE_SEED = 42
-# Same sensor-noise level as used for tuning (std-devs of what the controller measures)
+# sensor-noise std-devs, same as used for tuning
 SENSOR_NOISE = dict(pos=0.01, vel=0.02, att=np.deg2rad(0.3), gyro=0.01)
 CONTROLLERS = {"Cascaded PID": CascadedPIDController, "Sliding Mode": SlidingModeController}
 
@@ -48,7 +51,7 @@ def err_norm(d):
 def save_json(obj, name):
     os.makedirs(MET_DIR, exist_ok=True)
     path = os.path.join(MET_DIR, name)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2, default=lambda o: o.tolist() if isinstance(o, np.ndarray) else
                   (bool(o) if isinstance(o, np.bool_) else float(o)))
     return path
