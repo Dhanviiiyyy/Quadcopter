@@ -1,6 +1,6 @@
 # Hoverwise — 6-DOF Quadcopter Modelling, Control and Vision-Based Control
 
-**Robot Modeling and Control · Group 1** — Charitha Sri, Rishika, Shreedhanvi, Maanya Sri
+**Robot Modeling and Control AI4000 Course Project· Group 1** — Shreedhanvi, Rishika, Maanya Sri, Charitha Sri
 
 Hoverwise is a **simulation** of a six-degree-of-freedom quadcopter for aerial surveillance. It models the vehicle from
 first principles, plans and tracks collision-free trajectories with two feedback controllers, and closes the loop through a
